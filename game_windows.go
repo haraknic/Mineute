@@ -76,6 +76,24 @@ func launch(ctx context.Context, path string) (*gameProcess, error) {
 	}
 	return game, nil
 }
+
+// INPUT has a pointer-aligned union sized for MOUSEINPUT on Windows x64.
+type scanInput struct {
+	Kind        uint32
+	_           uint32
+	VK, Scan    uint16
+	Flags, Time uint32
+	_           uint32
+	Extra       uintptr
+	_           [8]byte
+}
+
+func virtualKey(k string) uintptr {
+	if len(k) == 1 {
+		return uintptr(k[0])
+	}
+	return map[string]uintptr{"Shift": 16, "Escape": 27, "Tab": 9, "Return": 13, "BackSpace": 8, "Space": 32, "Left": 37, "Up": 38, "Right": 39, "Down": 40}[k]
+}
 func windowControls(processID uint32) *gameProcess {
 	u := windows.NewLazySystemDLL("user32.dll")
 	top, next, visible, post := u.NewProc("GetTopWindow"), u.NewProc("GetWindow"), u.NewProc("IsWindowVisible"), u.NewProc("PostMessageW")
@@ -86,7 +104,43 @@ func windowControls(processID uint32) *gameProcess {
 	}
 	rect, screen := u.NewProc("GetClientRect"), u.NewProc("ClientToScreen")
 	show, focus := u.NewProc("ShowWindowAsync"), u.NewProc("SetForegroundWindow")
+	fg, inject, keyState := u.NewProc("GetForegroundWindow"), u.NewProc("SendInput"), u.NewProc("GetAsyncKeyState")
+	focused := func(id string) bool {
+		h, _, _ := fg.Call()
+		return h != 0 && owns(h) && fmt.Sprint(h) == id
+	}
 	return &gameProcess{
+		focused: focused,
+		nativeKey: func(id, k string, down bool) bool {
+			vk := virtualKey(k)
+			if vk == 0 {
+				return false
+			}
+			if down {
+				// Do not combine remote input with shortcuts held on the host.
+				for _, m := range []uintptr{17, 18, 91, 92} {
+					if v, _, _ := keyState.Call(m); v&0x8000 != 0 {
+						return false
+					}
+				}
+				if !focused(id) {
+					return false
+				}
+			}
+			scan, _, _ := u.NewProc("MapVirtualKeyW").Call(vk, 0)
+			if scan == 0 {
+				return false
+			}
+			inp := scanInput{Kind: 1, Scan: uint16(scan), Flags: 8}
+			if vk >= 37 && vk <= 40 {
+				inp.Flags |= 1
+			}
+			if !down {
+				inp.Flags |= 2
+			}
+			sent, _, _ := inject.Call(1, uintptr(unsafe.Pointer(&inp)), unsafe.Sizeof(inp))
+			return sent == 1
+		},
 		manage: func(id, action string) {
 			n, _ := strconv.ParseUint(id, 10, 64)
 			h := uintptr(n)
@@ -164,12 +218,15 @@ func windowControls(processID uint32) *gameProcess {
 			if !owns(uintptr(h)) {
 				return
 			}
-			vk := map[string]uintptr{"Escape": 27, "Tab": 9, "Return": 13, "BackSpace": 8, "Space": 32, "Left": 37, "Up": 38, "Right": 39, "Down": 40}[k]
+			vk := virtualKey(k)
 			if vk == 0 {
-				vk = uintptr(k[0])
+				return
 			}
 			scan, _, _ := u.NewProc("MapVirtualKeyW").Call(vk, 0)
 			msg, l := uintptr(256), 1|scan<<16
+			if vk >= 37 && vk <= 40 {
+				l |= 1 << 24
+			}
 			if !down {
 				msg++
 				l |= 0xc0000000

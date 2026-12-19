@@ -1,3 +1,4 @@
+import { answer, assembler } from "./udp";
 import { soundQueue } from "./sound";
 import { playback } from "./video";
 import { gamePointer } from "./pointer";
@@ -12,8 +13,17 @@ export function ordinal(n: number) {
       : ["th", "st", "nd", "rd"][n % 10] || "th")
   );
 }
-export default function Player() {
-  const remote = location.protocol === "https:";
+export default function Player({
+  origin = location.origin,
+  back,
+}: { origin?: string; back?: () => void } = {}) {
+  const host = new URL(origin).host;
+  const remote = origin.startsWith("https:");
+  const [focused, focus] = useState(true),
+    [network, transport] = useState("TCP"),
+    [capture, setCapture] = useState(""),
+    [budget, setBudget] = useState(0),
+    [connecting, dial] = useState(false);
   const [password, setPassword] = useState(""),
     [msg, message] = useState(""),
     [playing, setPlaying] = useState(false);
@@ -31,15 +41,40 @@ export default function Player() {
     if (c?.readyState === 1) c.send(JSON.stringify(event));
   }
   const pointer = useRef(gamePointer(send)).current;
-  const movie = useRef<HTMLVideoElement>(null);
+
   const view = useRef<HTMLCanvasElement>(null),
     ws = useRef<WebSocket | null>(null),
     bits = useRef(0);
   useEffect(() => () => ws.current?.close(), []);
-  function join() {
-    const c = new WebSocket(
-      (remote ? "wss" : "ws") + "://" + location.host + "/play",
-    );
+  async function join() {
+    dial(true);
+    let endpoint: string;
+    try {
+      endpoint = back
+        ? await (window as any).go.main.App.DesktopSocket(origin)
+        : (remote ? "wss" : "ws") + "://" + host + "/play";
+    } catch (err) {
+      message(String(err));
+      dial(false);
+      return;
+    }
+    dial(false);
+    const c = new WebSocket(endpoint);
+    focus(true);
+    transport("TCP");
+    setCapture("");
+    setBudget(0);
+    let peer: RTCPeerConnection | undefined;
+    function accept(bytes: ArrayBuffer, reliable: boolean) {
+      if (!view.current) return;
+      player ??= playback(c, view.current, () => {
+        message("");
+        count++;
+      });
+      player.accept(bytes, reliable);
+    }
+    const chunk = assembler((frame) => accept(frame, false));
+
     ws.current = c;
     c.binaryType = "arraybuffer";
     const ac = new AudioContext();
@@ -64,13 +99,12 @@ export default function Player() {
     const pressed = new Set<string>();
     c.onopen = () => {
       c.send(password);
-      if (
-        window.MediaSource?.isTypeSupported('video/mp4; codecs="avc1.640028"')
-      )
-        c.send("gpu");
+      if (typeof VideoDecoder !== "undefined") c.send("gpu");
+      if (back || typeof RTCPeerConnection !== "undefined") c.send("rtc");
     };
 
     const timer = setInterval(() => {
+      if (c.readyState === 1) c.send("report:" + count);
       FPS(count);
       count = 0;
       if (c.readyState === 1) {
@@ -93,11 +127,12 @@ export default function Player() {
         return;
       const k = e.code
         .replace(/^Key|^Arrow|^Digit/, "")
+        .replace(/^Shift(Left|Right)$/, "Shift")
         .replace(/^Enter$/, "Return")
         .replace(/^Backspace$/, "BackSpace");
       if (
         !mapping.includes(k) &&
-        /^(?:[A-Z0-9]|Escape|Return|Tab|BackSpace|Space|Left|Right|Up|Down)$/.test(
+        /^(?:[A-Z0-9]|Shift|Escape|Return|Tab|BackSpace|Space|Left|Right|Up|Down)$/.test(
           k,
         )
       ) {
@@ -123,8 +158,8 @@ export default function Player() {
       if (c.readyState === 1) c.send("0");
       last = bits.current = controller = keyboard = 0;
     }
-    window.addEventListener("keydown", key);
-    window.addEventListener("keyup", key);
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("keyup", key, true);
     window.addEventListener("blur", release);
     function poll() {
       if (c.readyState >= 2) return;
@@ -157,7 +192,18 @@ export default function Player() {
           error = data.error;
           return;
         }
+        if (data.offer) {
+          if (!back && !peer)
+            void answer(c, data.offer, chunk, (p) => (peer = p));
+          return;
+        }
+        if (typeof data.focused === "boolean") {
+          focus(data.focused);
+          return;
+        }
         if (data.pong) {
+          transport(data.udp ? "WebRTC UDP" : "TCP");
+          setBudget(data.mbps || 0);
           latency(Math.round(performance.now() - ping));
           return;
         }
@@ -166,6 +212,7 @@ export default function Player() {
           return;
         }
         if (data.encoder) {
+          setCapture(data.capture || "");
           setEncoder(
             data.encoder === "mjpeg"
               ? "CPU"
@@ -185,21 +232,20 @@ export default function Player() {
         );
       } else if (new Uint8Array(e.data)[0] === 0) {
         audio(e.data, delay);
-      } else if (view.current && movie.current) {
-        player ??= playback(c, view.current, movie.current, () => {
-          message("");
-          count++;
-        });
-        void player.accept(e.data);
+      } else if (new Uint8Array(e.data)[0] === 4) {
+        chunk(e.data.slice(1));
+      } else {
+        accept(e.data, true);
       }
     };
     c.onclose = () => {
       clearInterval(timer);
       release();
       ac.close();
+      peer?.close();
       player?.reset();
-      window.removeEventListener("keydown", key);
-      window.removeEventListener("keyup", key);
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("keyup", key, true);
       window.removeEventListener("blur", release);
       setPlaying(false);
       message(error || "Disconnected");
@@ -226,27 +272,30 @@ export default function Player() {
               />
             </>
           ) : (
-            <p>Play over your local network at {location.host}</p>
+            <p>Play over your local network at {host}</p>
           )}
           <p>{msg}</p>
-          <Button appearance="primary" onClick={join}>
+          {back && (
+            <Button disabled={connecting} onClick={back}>
+              Back
+            </Button>
+          )}{" "}
+          <Button disabled={connecting} appearance="primary" onClick={join}>
             {remote ? "I trust this host · Connect" : "Connect"}
           </Button>
         </section>
       ) : (
         <>
           <canvas ref={view} {...(mouse ? pointer.events : {})} />
-          <video
-            muted
-            playsInline
-            hidden
-            ref={movie}
-            {...(mouse ? pointer.events : {})}
-          />
+
           <strong>{msg}</strong>
           <small>
-            {fps} FPS · {remote ? "" : location.host + " · "}
-            {ms} ms · {encoder}
+            {fps} FPS · {remote ? "" : host + " · "}
+            {ms} ms · {encoder} · {capture} · {network}{" "}
+            {budget > 0 && " · " + budget + " Mbps cap"}
+            {!focused && (
+              <div>Focus the game on your host for keyboard input</div>
+            )}
             {audioFailed ? " · Audio capture failed" : ""}
           </small>
           <div className="exit">

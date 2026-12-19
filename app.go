@@ -38,12 +38,13 @@ type App struct {
 	live    *session
 }
 type Config struct {
-	AudioBuffer                        int
-	SyncCursor                         bool
-	Path, Password, Domain, Audio      string
-	Port, FPS, Width, Quality, Bitrate int
-	GPU, DisableMouse, DisableWindow   bool
-	Keys                               []string
+	DisableRTC, DisableAdaptive, MessageKeys, LegacyCapture bool
+	AudioBuffer                                             int
+	SyncCursor                                              bool
+	Path, Password, Domain, Audio                           string
+	Port, FPS, Width, Quality, Bitrate                      int
+	GPU, DisableMouse, DisableWindow                        bool
+	Keys                                                    []string
 }
 type session struct {
 	attempts int
@@ -149,7 +150,7 @@ func (a *App) Start(c Config) error {
 	if a.live != nil {
 		return errors.New("Stop the current Mineute first")
 	}
-	if len(c.Keys) != 8 || c.Port < 1024 || c.Port > 65535 || c.FPS < 10 || c.FPS > 60 {
+	if len(c.Keys) != 8 || c.Port < 1024 || c.Port > 65535 || c.FPS < 10 || c.FPS > 120 {
 		return errors.New("Check port, frame rate and controls")
 	}
 	if (c.Width != 960 && c.Width != 1280 && c.Width != 1920) || c.Quality < 3 || c.Quality > 15 || c.Bitrate < 2 || c.Bitrate > 60 {
@@ -201,6 +202,10 @@ func (a *App) Start(c Config) error {
 		s.cancel()
 		l.Close()
 		return err
+	}
+	if c.MessageKeys {
+		game.nativeKey = nil
+		game.focused = nil
 	}
 	root, _ := fs.Sub(assets, "frontend/dist")
 	files := http.FileServer(http.FS(root))

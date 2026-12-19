@@ -1,155 +1,134 @@
-// Bound each client to two in-flight frames. ACK only once the decoder has
-// consumed a frame, so network stalls don't turn into a growing playback delay.
+// A frame is independently decodable. Keep at most one pending decode and
+// replace it with the newest arrival instead of building a playback queue.
 export function playback(
   socket: WebSocket,
   canvas: HTMLCanvasElement,
-  video: HTMLVideoElement,
   shown: () => void,
 ) {
-  let source: MediaSource | undefined,
-    buffer: SourceBuffer | undefined,
-    url = "",
-    generation = 0,
-    failed = false,
-    seq = 0,
-    painted = 0;
-  let removing = false;
-  let pending: ArrayBuffer[] = [],
-    watch = 0;
-  const send = (s: string) => {
-    if (socket.readyState === 1) socket.send(s);
+  const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true })!;
+  let decoder: VideoDecoder | undefined,
+    config = "",
+    closed = false,
+    failed = false;
+  let pending: { data: ArrayBuffer; ack: boolean; at: number } | undefined;
+  let decoding = false,
+    serial = 0,
+    timer = 0;
+  const send = (msg: string) => {
+    if (socket.readyState === 1) socket.send(msg);
   };
-  function reset() {
-    generation++;
-    removing = false;
-    clearTimeout(watch);
-    video.onerror = null;
-    if (url) {
-      video.removeAttribute("src");
-      video.load();
-      URL.revokeObjectURL(url);
+  const ack = (needed: boolean) => {
+    if (needed) send("ack");
+  };
+  function draw(
+    image: ImageBitmap | VideoFrame,
+    width: number,
+    height: number,
+    at: number,
+  ) {
+    if (!closed && (!pending || performance.now() - at < 24)) {
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      ctx.drawImage(image, 0, 0, width, height);
+      shown();
     }
-    url = "";
-    pending = [];
-    buffer = undefined;
-    source = undefined;
-    video.hidden = true;
-    canvas.hidden = false;
+    image.close();
+  }
+  let finish = () => {};
+  function reset() {
+    closed = true;
+    clearTimeout(timer);
+    if (decoder && decoder.state !== "closed") decoder.close();
+    pending = undefined;
   }
   function fallback() {
-    if (failed) return;
-    failed = true;
-    reset();
-    send("cpu");
-  }
-  function pump() {
-    if (!buffer || buffer.updating) return;
-    try {
-      const ranges = video.buffered;
-      if (ranges.length) {
-        const end = ranges.end(ranges.length - 1);
-        if (end - video.currentTime > 0.15)
-          video.currentTime = Math.max(0, end - 0.05);
-        if (video.currentTime - ranges.start(0) > 5) {
-          removing = true;
-          buffer.remove(0, video.currentTime - 1);
-          return;
-        }
-      }
-      if (pending.length) buffer.appendBuffer(pending.shift()!);
-    } catch {
-      fallback();
+    if (!closed && !failed) {
+      failed = true;
+      send("cpu");
     }
+    finish();
   }
-  function init(bytes: ArrayBuffer) {
-    reset();
-    failed = false;
-    const gen = generation;
-    try {
-      source = new MediaSource();
-      video.hidden = false;
-      canvas.hidden = true;
-      video.onerror = fallback;
-      watch = window.setTimeout(fallback, 4000);
-      source.onsourceopen = () => {
-        if (gen !== generation || !source) return;
-        try {
-          buffer = source.addSourceBuffer('video/mp4; codecs="avc1.640028"');
-          buffer.mode = "sequence";
-          let first = true;
-          buffer.onerror = () => {
-            if (gen === generation) fallback();
-          };
-          buffer.onupdateend = () => {
-            if (gen !== generation) return;
-            if (removing) {
-              removing = false;
-              pump();
-              return;
-            }
-            if (!first) {
-              send("ack");
-              shown();
-            }
-            first = false;
-            pump();
-          };
-          buffer.appendBuffer(bytes);
-          video
-            .play()
-            .then(() => {
-              if (gen === generation) clearTimeout(watch);
-            })
-            .catch(() => {
-              if (gen === generation) fallback();
-            });
-        } catch {
-          fallback();
-        }
-      };
-      url = URL.createObjectURL(source);
-      video.src = url;
-    } catch {
-      fallback();
-    }
-  }
-  async function accept(bytes: ArrayBuffer) {
-    const type = new Uint8Array(bytes)[0];
-    if (type === 1) {
-      init(bytes.slice(1));
-      return;
-    }
-    if (type === 2) {
+  async function pump() {
+    if (closed || decoding || !pending) return;
+    const { data, ack: needsAck, at } = pending;
+    pending = undefined;
+    decoding = true;
+    const id = ++serial;
+    finish = () => {
+      if (!decoding || id !== serial) return;
+      clearTimeout(timer);
+      decoding = false;
+      ack(needsAck);
+      queueMicrotask(pump);
+    };
+    const done = finish;
+    if (new Uint8Array(data)[0] === 2) {
       if (failed) {
-        send("ack");
+        done();
         return;
       }
-      pending.push(bytes.slice(1));
-      pump();
-      return;
-    }
-    if (source) reset();
-    const index = ++seq,
-      gen = generation;
-    try {
-      const frame = await createImageBitmap(
-        new Blob([bytes], { type: "image/jpeg" }),
-      );
-      if (gen === generation && index > painted) {
-        painted = index;
-        if (canvas.width !== frame.width || canvas.height !== frame.height) {
-          canvas.width = frame.width;
-          canvas.height = frame.height;
+      try {
+        const length = new DataView(data).getUint16(1);
+        const description = new Uint8Array(data, 3, length);
+        const signature = description.join(".");
+        if (!decoder || config !== signature) {
+          decoder?.close();
+          config = signature;
+          decoder = new VideoDecoder({
+            output(frame) {
+              draw(
+                frame,
+                frame.displayWidth,
+                frame.displayHeight,
+                frame.timestamp / 1000,
+              );
+              finish();
+            },
+            error: fallback,
+          });
+          const codec =
+            "avc1." +
+            Array.from(description.slice(1, 4), (b) =>
+              b.toString(16).padStart(2, "0"),
+            ).join("");
+          decoder.configure({
+            codec,
+            description,
+            optimizeForLatency: true,
+            hardwareAcceleration: "no-preference",
+          });
         }
-        canvas.getContext("2d")?.drawImage(frame, 0, 0);
-        shown();
+        timer = window.setTimeout(fallback, 1000);
+        decoder.decode(
+          new EncodedVideoChunk({
+            type: "key",
+            timestamp: Math.round(at * 1000),
+            data: new Uint8Array(data, 3 + length),
+          }),
+        );
+      } catch {
+        fallback();
       }
-      frame.close();
-    } catch {
-      /* Drop damaged frames and resume at the next JPEG. */
-    } finally {
-      send("ack");
+    } else {
+      try {
+        const image = await createImageBitmap(
+          new Blob([data], { type: "image/jpeg" }),
+        );
+        draw(image, image.width, image.height, at);
+      } catch {
+        /* Resume at the next independent frame. */
+      } finally {
+        done();
+      }
     }
+  }
+  function accept(data: ArrayBuffer, acknowledge = true) {
+    if (closed) return;
+    if (pending) ack(pending.ack);
+    pending = { data, ack: acknowledge, at: performance.now() };
+    void pump();
   }
   return { accept, reset };
 }

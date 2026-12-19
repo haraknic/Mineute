@@ -25,7 +25,7 @@ func (e inputEvent) valid() bool {
 		return e.Window == "" && e.Key == "" && p.X >= 0 && p.X <= 1 && p.Y >= 0 && p.Y <= 1 && p.Buttons >= 0 && p.Buttons <= 7 && p.Wheel >= -1 && p.Wheel <= 1
 	}
 	if e.Key != "" {
-		return e.Window == "" && (allowed(e.Key) || len(e.Key) == 1 && e.Key[0] >= '0' && e.Key[0] <= '9' || e.Key == "Escape" || e.Key == "Return" || e.Key == "Tab" || e.Key == "BackSpace")
+		return e.Window == "" && (allowed(e.Key) || len(e.Key) == 1 && e.Key[0] >= '0' && e.Key[0] <= '9' || e.Key == "Shift" || e.Key == "Escape" || e.Key == "Return" || e.Key == "Tab" || e.Key == "BackSpace")
 	}
 	switch e.Window {
 	case "focus", "maximize", "restore", "minimize":
@@ -41,6 +41,7 @@ type controls struct {
 	window    string
 	mouse     pointer
 	held      map[string]bool
+	native    map[string]bool
 	resized   chan struct{}
 	minimized bool
 }
@@ -52,8 +53,25 @@ func (c *controls) enable(w string) {
 }
 func (c *controls) key(k string, d bool) {
 	if c.held[k] != d {
-		c.game.key(c.window, k, d)
+		if c.native == nil {
+			c.native = map[string]bool{}
+		}
+		if d && c.game.nativeKey != nil && c.game.nativeKey(c.window, k, true) {
+			c.native[k] = true
+		} else if !d && c.native[k] {
+			c.game.nativeKey(c.window, k, false)
+			delete(c.native, k)
+		} else {
+			c.game.key(c.window, k, d)
+		}
 		c.held[k] = d
+	}
+}
+func (c *controls) lostFocus() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k := range c.native {
+		c.key(k, false)
 	}
 }
 func (c *controls) release() {

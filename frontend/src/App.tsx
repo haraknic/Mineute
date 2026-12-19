@@ -148,6 +148,12 @@ function Launcher({
   });
   const [games, library] = saved<string[]>("library", []),
     [path, choose] = useState(games[0] || "");
+  const [playing, play] = useState(""),
+    [external, setExternal] = saved("external", false);
+  const [udp, setUDP] = saved("udp", true),
+    [adaptive, setAdaptive] = saved("adaptive", true),
+    [nativeKeys, setNativeKeys] = saved("nativeKeys", true),
+    [wgc, setWGC] = saved("wgc", true);
   const [port, setPort] = saved("port", 9019),
     [gpu, setGPU] = saved("gpu", false),
     [width, setWidth] = saved("width", 1280),
@@ -265,6 +271,10 @@ function Launcher({
         Password: global ? pw : "",
         Port: port,
         FPS: fps,
+        DisableRTC: !udp,
+        DisableAdaptive: !adaptive,
+        MessageKeys: !nativeKeys,
+        LegacyCapture: !wgc,
         GPU: gpu,
         Width: width,
         Quality: quality,
@@ -305,12 +315,14 @@ function Launcher({
         open("Trust host");
         return;
       }
-      (window as any).runtime.BrowserOpenURL(u.href);
+      if (external) (window as any).runtime.BrowserOpenURL(u.href);
+      else play(u.origin);
       dialog("");
     } catch {
       fail("Enter a private IPv4 address and port or an HTTPS URL.");
     }
   }
+  if (playing) return <Player origin={playing} back={() => play("")} />;
   const disabled = !supported || !!s.Address;
   const tip = !supported
     ? "Hosting is available on Windows and Linux only."
@@ -496,7 +508,47 @@ function Launcher({
               Light theme
               <Switch checked={light} onChange={() => setLight(!light)} />
             </section>
+            <section className="row">
+              Open connections in external browser
+              <Switch
+                checked={external}
+                onChange={() => setExternal(!external)}
+              />
+            </section>
             <h2>Hosting defaults</h2>
+            <section>
+              <label>
+                Foreground keyboard input
+                <Switch
+                  checked={nativeKeys}
+                  onChange={() => setNativeKeys(!nativeKeys)}
+                />
+              </label>
+              <p>
+                Keep the game focused on the host. Turn off to use window
+                messages only.
+              </p>
+              {s.Platform === "windows" && (
+                <label>
+                  Windows Graphics Capture
+                  <Switch checked={wgc} onChange={() => setWGC(!wgc)} />
+                </label>
+              )}
+              <label>
+                WebRTC video over UDP
+                <Switch checked={udp} onChange={() => setUDP(!udp)} />
+              </label>
+              <label>
+                Adaptive video bitrate
+                <Switch
+                  checked={adaptive}
+                  onChange={() => setAdaptive(!adaptive)}
+                />
+              </label>
+              <p>
+                Automatically reduce video traffic when the player falls behind.
+              </p>
+            </section>
             <section>
               <label>
                 GPU encoding
@@ -578,7 +630,7 @@ function Launcher({
               <label>
                 Frame rate
                 <select value={fps} onChange={(e) => setFPS(+e.target.value)}>
-                  {[15, 24, 30, 45, 60].map((f) => (
+                  {[15, 24, 30, 45, 60, 90, 120].map((f) => (
                     <option key={f}>{f}</option>
                   ))}
                 </select>
@@ -782,6 +834,7 @@ function Launcher({
                 <Shield24Regular />
                 <p>
                   Players can send game keys
+                  {nativeKeys ? " through foreground keyboard input" : ""}
                   {mouse ? ", clicks and scrolling" : ""}
                   {manage && s.Platform === "windows"
                     ? " and change the game window state"
@@ -826,8 +879,10 @@ function Launcher({
                 ) : (
                   <>
                     <p>
-                      Enter the address displayed on your host PC. The player
-                      opens in your browser.
+                      Enter the address displayed on your host PC.{" "}
+                      {external
+                        ? "The player opens in your browser."
+                        : "Play directly in Mineute."}
                     </p>
                     <input
                       placeholder="192.168.1.20:9019"

@@ -49,7 +49,26 @@ func launch(ctx context.Context, path string) (*gameProcess, error) {
 		}
 		return ""
 	}
-	return &gameProcess{wait: func() error { defer display.Close(); return cmd.Wait() }, window: window,
+	focused := func(id string) bool {
+		w, e := xproto.GetInputFocus(display).Reply()
+		return e == nil && w != nil && fmt.Sprint(w.Focus) == id
+	}
+	return &gameProcess{focused: focused, nativeKey: func(id, k string, down bool) bool {
+		if down && (!focused(id) || window() != id) {
+			return false
+		}
+		if k == "Space" || len(k) == 1 {
+			k = strings.ToLower(k)
+		}
+		if k == "Shift" {
+			k = "Shift_L"
+		}
+		action := "keyup"
+		if down {
+			action = "keydown"
+		}
+		return exec.Command("xdotool", action, k).Run() == nil
+	}, wait: func() error { defer display.Close(); return cmd.Wait() }, window: window,
 		mouse: func(id string, old, p pointer) {
 			n, err := strconv.ParseUint(id, 10, 32)
 			if err != nil || n == 0 {
@@ -102,6 +121,9 @@ func launch(ctx context.Context, path string) (*gameProcess, error) {
 			}
 			if k == "Space" || len(k) == 1 {
 				k = strings.ToLower(k)
+			}
+			if k == "Shift" {
+				k = "Shift_L"
 			}
 			exec.CommandContext(ctx, "xdotool", action, "--window", w, k).Run()
 		},

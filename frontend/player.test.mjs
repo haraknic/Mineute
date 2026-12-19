@@ -130,6 +130,8 @@ try {
     ...fixture,
     "-frames:v",
     "30",
+    "-vf",
+    "scale=640:360",
     "-c:v",
     "libx264",
     "-g",
@@ -142,34 +144,31 @@ try {
     "mp4",
     "pipe:1",
   ]);
-  let start = 0,
-    frames = 0;
+  const index = mp4.indexOf("avcC");
+  const config = mp4.subarray(
+    index + 4,
+    index - 4 + mp4.readUInt32BE(index - 4),
+  );
+  const prefix = Buffer.alloc(3);
+  prefix[0] = 2;
+  prefix.writeUInt16BE(config.length, 1);
+  let frames = 0;
   socket.send(JSON.stringify({ encoder: "h264_nvenc" }));
   for (let i = 0; i < mp4.length;) {
-    const kind = mp4.toString("ascii", i + 4, i + 8);
-    i += mp4.readUInt32BE(i);
-    if (kind === "moov" || kind === "mdat") {
+    const size = mp4.readUInt32BE(i);
+    if (mp4.toString("ascii", i + 4, i + 8) === "mdat") {
       socket.send(
-        Buffer.concat([
-          Buffer.from([kind === "moov" ? 1 : 2]),
-          mp4.subarray(start, i),
-        ]),
+        Buffer.concat([prefix, config, mp4.subarray(i + 8, i + size)]),
       );
-      start = i;
-      if (kind === "mdat") {
-        frames++;
-        await until(
-          () => input.filter((m) => m === "ack").length >= frames + 1,
-        );
-      }
+      frames++;
+      await until(() => input.filter((m) => m === "ack").length >= frames + 1);
     }
+    i += size;
   }
-  await page.waitForFunction(
-    () => document.querySelector("video").videoWidth === 320,
-    null,
-    { timeout: 5000 },
-  );
+  assert.equal(frames, 30);
+  assert.equal(await page.locator("canvas").evaluate((el) => el.width), 640);
   assert.ok(!input.includes("cpu"));
+  assert.ok(input.includes("rtc"));
   assert.deepEqual(errors, []);
   const desktop = await browser.newPage();
   await desktop.addInitScript(() => {

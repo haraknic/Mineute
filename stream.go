@@ -7,22 +7,27 @@ import (
 	"crypto/subtle"
 	"fmt"
 	"github.com/gorilla/websocket"
+	"github.com/pion/webrtc/v4"
 	"io"
 	"net/http"
 	"os/exec"
 	"slices"
+	"strconv"
+	"strings"
 	"sync/atomic"
 
 	"time"
 )
 
 type gameProcess struct {
-	mouse   func(string, pointer, pointer)
-	manage  func(string, string)
-	wait    func() error
-	window  func() string
-	key     func(string, string, bool)
-	capture func(string) []string
+	nativeKey func(string, string, bool) bool
+	focused   func(string) bool
+	mouse     func(string, pointer, pointer)
+	manage    func(string, string)
+	wait      func() error
+	window    func() string
+	key       func(string, string, bool)
+	capture   func(string) []string
 }
 type guest struct {
 	ip   string
@@ -83,7 +88,23 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 	defer cancel()
 	ctrl := controls{game: game, cfg: s.Config, held: map[string]bool{}, resized: make(chan struct{}, 1)}
 	ping := make(chan struct{}, 1)
-	var canGPU atomic.Bool
+	var canGPU, wantsUDP atomic.Bool
+	c.SetReadLimit(32768)
+	answers := make(chan string, 1)
+	reports := make(chan int, 1)
+	disableUDP := make(chan struct{}, 1)
+	var link *videoLink
+	defer func() { link.close() }()
+	var negotiated, answered bool
+
+	ceiling := s.Bitrate
+	if !s.GPU {
+		ceiling = max(ceiling, 80)
+	}
+	rate := rateControl{rate: ceiling, ceiling: ceiling}
+	var reportTime time.Time
+	var canSend bool
+	var lastFocus *bool
 	var outstanding atomic.Int32
 	fallback := make(chan struct{}, 1)
 	go func() {
@@ -94,7 +115,35 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 			if err != nil {
 				return
 			}
-			switch string(b) {
+			msg := string(b)
+			if strings.HasPrefix(msg, "answer:") {
+				select {
+				case answers <- msg[7:]:
+				default:
+				}
+				continue
+			}
+			if strings.HasPrefix(msg, "report:") {
+				n, e := strconv.Atoi(msg[7:])
+				if e == nil && n >= 0 && n <= 500 {
+					select {
+					case reports <- n:
+					default:
+					}
+				}
+				continue
+			}
+			if len(b) > 512 {
+				return
+			}
+			switch msg {
+			case "rtc":
+				wantsUDP.Store(true)
+			case "tcp":
+				select {
+				case disableUDP <- struct{}{}:
+				default:
+				}
 			case "256":
 				select {
 				case ping <- struct{}{}:
@@ -160,8 +209,29 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 		select {
 		case <-ctx.Done():
 			return
+		case <-disableUDP:
+			link.close()
+			link = nil
+			negotiated = true
+			canSend = false
+		case answer := <-answers:
+			if link != nil && !answered {
+				answered = true
+				if link.pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: answer}) != nil {
+					link.close()
+					link = nil
+				}
+			}
+		case shown := <-reports:
+			if !reportTime.IsZero() && time.Since(reportTime) > 700*time.Millisecond {
+				rate.received = shown
+				if !s.DisableAdaptive {
+					rate.adjust()
+				}
+				reportTime = time.Now()
+			}
 		case <-ping:
-			if c.WriteJSON(map[string]bool{"pong": true}) != nil {
+			if c.WriteJSON(map[string]any{"pong": true, "udp": link.open(), "mbps": rate.rate}) != nil {
 				return
 			}
 		case <-fallback:
@@ -182,6 +252,28 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 			restart = nil
 			startCapture()
 		case <-tick.C:
+			if window != "" && game.focused != nil {
+				ok := game.focused(window)
+				if !ok {
+					ctrl.lostFocus()
+				}
+				if lastFocus == nil || ok != *lastFocus {
+					lastFocus = &ok
+					if c.WriteJSON(map[string]bool{"focused": ok}) != nil {
+						return
+					}
+				}
+			}
+			if pos == 0 && !negotiated && wantsUDP.Load() && !s.DisableRTC {
+				negotiated = true
+				l, sdp, err := offerVideo(ctx, ip)
+				if err == nil {
+					link = l
+					if c.WriteJSON(map[string]string{"offer": sdp}) != nil {
+						return
+					}
+				}
+			}
 			if restart != nil || paused {
 				continue
 			}
@@ -221,7 +313,12 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 				c.WriteJSON(map[string]string{"error": "Capture stopped. Check FFmpeg and windowed mode."})
 				return
 			}
-			if outstanding.Load() >= 2 {
+			canSend = link.open()
+			if time.Since(frame.ready) > max(20*time.Millisecond, 2*time.Second/time.Duration(s.FPS)) {
+				continue
+			}
+			if !canSend && outstanding.Load() >= 2 {
+				rate.blocked++
 				continue
 			}
 			if start.IsZero() {
@@ -236,16 +333,31 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 			}
 			if frame.codec != codec {
 				codec = frame.codec
-				if c.WriteJSON(map[string]string{"encoder": codec}) != nil {
-					return
+				if reportTime.IsZero() {
+					reportTime = time.Now()
 				}
-				if len(frame.init) > 0 && c.WriteMessage(websocket.BinaryMessage, append([]byte{1}, frame.init...)) != nil {
+				if c.WriteJSON(map[string]string{"encoder": codec, "capture": frame.capture}) != nil {
 					return
 				}
 			}
 			data := frame.data
 			if codec != "mjpeg" {
-				data = append([]byte{2}, data...)
+				data = accessUnit(frame)
+				if len(data) == 0 {
+					canGPU.Store(false)
+					startCapture()
+					continue
+				}
+			}
+			if !s.DisableAdaptive && !rate.allow(time.Now(), len(data)) {
+				continue
+			}
+			rate.sent++
+			if canSend {
+				if !link.write(data, frame.ready) {
+					rate.blocked++
+				}
+				continue
 			}
 			outstanding.Add(1)
 			if c.WriteMessage(websocket.BinaryMessage, data) != nil {
