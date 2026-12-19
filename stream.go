@@ -139,6 +139,7 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 	var stopCapture context.CancelFunc
 	var codec string
 	var restart <-chan time.Time
+	var paused bool
 	startCapture := func() {
 		if stopCapture != nil {
 			stopCapture()
@@ -168,12 +169,20 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 				startCapture()
 			}
 		case <-ctrl.resized:
-			restart = time.After(350 * time.Millisecond)
+			ctrl.mu.Lock()
+			paused = ctrl.minimized
+			ctrl.mu.Unlock()
+			stopCapture()
+			frames = nil
+			restart = nil
+			if !paused {
+				restart = time.After(350 * time.Millisecond)
+			}
 		case <-restart:
 			restart = nil
 			startCapture()
 		case <-tick.C:
-			if restart != nil {
+			if restart != nil || paused {
 				continue
 			}
 			if frames != nil {
@@ -205,7 +214,7 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 			}
 		case frame, ok := <-frames:
 			if !ok {
-				if restart != nil {
+				if restart != nil || len(ctrl.resized) > 0 {
 					frames = nil
 					continue
 				}
@@ -227,10 +236,8 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 			}
 			if frame.codec != codec {
 				codec = frame.codec
-				{
-					if c.WriteJSON(map[string]string{"encoder": codec}) != nil {
-						return
-					}
+				if c.WriteJSON(map[string]string{"encoder": codec}) != nil {
+					return
 				}
 				if len(frame.init) > 0 && c.WriteMessage(websocket.BinaryMessage, append([]byte{1}, frame.init...)) != nil {
 					return

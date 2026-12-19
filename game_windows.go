@@ -65,12 +65,22 @@ func launch(ctx context.Context, path string) (*gameProcess, error) {
 		}
 		windows.CloseHandle(job)
 	}()
+	game := windowControls(pi.ProcessId)
+	game.wait = func() error {
+		defer close(done)
+		defer windows.CloseHandle(pi.Process)
+		_, err := windows.WaitForSingleObject(pi.Process, windows.INFINITE)
+		return err
+	}
+	return game, nil
+}
+func windowControls(processID uint32) *gameProcess {
 	u := windows.NewLazySystemDLL("user32.dll")
 	top, next, visible, post := u.NewProc("GetTopWindow"), u.NewProc("GetWindow"), u.NewProc("IsWindowVisible"), u.NewProc("PostMessageW")
 	owns := func(h uintptr) bool {
 		var pid uint32
 		windows.GetWindowThreadProcessId(windows.HWND(h), &pid)
-		return pid == pi.ProcessId
+		return pid == processID
 	}
 	rect, screen := u.NewProc("GetClientRect"), u.NewProc("ClientToScreen")
 	show, focus := u.NewProc("ShowWindowAsync"), u.NewProc("SetForegroundWindow")
@@ -122,12 +132,7 @@ func launch(ctx context.Context, path string) (*gameProcess, error) {
 				post.Call(h, 0x20a, flags|uintptr(uint16(120*p.Wheel))<<16, packed())
 			}
 		},
-		wait: func() error {
-			defer close(done)
-			defer windows.CloseHandle(pi.Process)
-			_, err := windows.WaitForSingleObject(pi.Process, windows.INFINITE)
-			return err
-		},
+
 		window: func() string {
 			for h, _, _ := top.Call(0); h != 0; h, _, _ = next.Call(h, 2) {
 				if owns(h) {
@@ -156,5 +161,5 @@ func launch(ctx context.Context, path string) (*gameProcess, error) {
 			post.Call(uintptr(h), msg, vk, l)
 		},
 		capture: func(w string) []string { return []string{"-f", "gdigrab", "-i", "hwnd=" + w} },
-	}, nil
+	}
 }

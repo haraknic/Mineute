@@ -34,13 +34,14 @@ func (e inputEvent) valid() bool {
 }
 
 type controls struct {
-	mu      sync.Mutex
-	game    *gameProcess
-	cfg     Config
-	window  string
-	mouse   pointer
-	held    map[string]bool
-	resized chan struct{}
+	mu        sync.Mutex
+	game      *gameProcess
+	cfg       Config
+	window    string
+	mouse     pointer
+	held      map[string]bool
+	resized   chan struct{}
+	minimized bool
 }
 
 func (c *controls) enable(w string) {
@@ -97,13 +98,12 @@ func (c *controls) receive(b []byte) bool {
 		c.key(e.Key, e.Down)
 	default:
 		if !c.cfg.DisableWindow && c.game.manage != nil {
-			c.game.manage(c.window, e.Window)
-			if e.Window != "minimize" {
-				select {
-				case c.resized <- struct{}{}:
-				default:
-				}
+			c.minimized = e.Window == "minimize"
+			select {
+			case c.resized <- struct{}{}:
+			default:
 			}
+			c.game.manage(c.window, e.Window)
 		}
 	}
 	return true

@@ -14,7 +14,7 @@ An experimental personal game streamer built with Go, Wails 2, React and Fluent 
 1. Install the desktop package on the host. Windows requires WebView2. On Linux install WebKitGTK 4.1 and GTK 3, make the AppImage executable and ensure Bubblewrap has permission to create namespaces. Use an unprivileged account.
 2. Install FFmpeg on the host and put it on PATH. For Linux, install xdotool and bubblewrap too. Restart Mineute after changing PATH.
 3. Pick **Add game** and select a trusted executable directly. Choose a simple windowed game with keyboard controls. Launchers, anti-cheat, exclusive fullscreen, raw input, games that spawn helpers, and games that require network or writable installation files may fail.
-4. Select **Start a Mineute**, choose Local, then set the eight unique control keys. Review the warning. Keep the game visible and unminimized. Stopping the session terminates the game, so save first.
+4. Select **Start a Mineute**, choose Local, then set the eight unique control keys. Review the warning. Keep the game visible while playing. In the Windows player menu, Minimize pauses capture until Focus, Restore or Maximize. Stopping the session terminates the game, so save first.
 5. On the second device, open the displayed HTTP address for your router's subnet, including the port, or paste it into **Connect to a Mineute**. The first player gets control. Later players wait in order and take over the same game state when the current player leaves.
 
 **Only use Local on a trusted, isolated network.** Local HTTP has no encryption or password. Mineute checks private IPv4 subnets on all interfaces, including virtual and VPN adapters. This cannot prove devices share a physical router. Everyone with access can see and control the game. Never expose a local session through a proxy, tunnel or port forwarding.
@@ -30,13 +30,15 @@ The server sees the connecting address on the initial page request, before the b
 ## Controls and quality
 
 - Use the mapped keys, touchscreen, or a browser-recognized Xbox or PlayStation controller. The D-pad, left stick directions and four face buttons translate into key events. This is digital input only. Some browsers require HTTPS for gamepads. Press a controller button after connecting.
-- The overlay shows incoming frames per second, WebSocket round-trip time and the local address for LAN sessions only. Video is MJPEG over WebSocket up to 1280 pixels wide. Try 15 FPS over slower links. This alpha has no adaptive bitrate.
+- Click, drag, scroll or tap inside the picture. The player also forwards letters, digits, arrows, Escape, Enter, Tab, Backspace and Space. Windows hosts support Focus, Minimize, Maximize and Restore in the Window menu. Input is scoped to the game window. Games using raw input, relative mouse motion or rejecting synthetic messages may ignore it. Hosts can disable mouse or Windows window commands under Settings before starting.
+- CPU Motion JPEG is the default. Enable GPU encoding under Settings to try FFmpeg H.264 using NVENC, Quick Sync, AMF or VA-API. Hardware drivers, a compatible FFmpeg build and browser Media Source H.264 support are required. If unavailable, playback falls back to CPU. The overlay shows the active encoder, incoming FPS, WebSocket round-trip time and the local address for LAN sessions only.
+- For lag spikes try lowering the maximum width to 960 px and selecting Low bandwidth CPU quality or reducing the GPU bitrate. The stream drops late frames and limits in-flight frames to two. This favors responsiveness over smoothness on high-latency links. There is no adaptive bitrate.
 - Audio defaults to off. Enter an exact DirectShow loopback device name or PulseAudio monitor source under Settings. A wrong device can result in silence or share unintended audio. Stereo PCM uses about 1.54 Mbps in addition to video.
-- Game selection is manual. There is no Steam scan, mouse forwarding, native virtual controller, native mobile package or automatic game artwork yet.
+- Game selection is manual. There is no Steam scan, native virtual controller, native mobile package or automatic game artwork yet.
 
 ## Security limits
 
-Treat every game and every client as trusted. Mineute sends a limited set of keys to a game window, with no remote shell or arbitrary executable selection. Windows uses a single-process Job Object with UI restrictions. Linux uses Bubblewrap with read-only host files, a private temporary directory and network namespace. **These are partial safeguards.** Windows games still run as your user. Linux games can read host files and access X11 and devices. Game consoles, file dialogs and game vulnerabilities could still enable code execution or leak data. Use a dedicated account or disposable machine with no sensitive data. This alpha has not undergone a security audit.
+Treat every game and every client as trusted. Mineute sends a limited set of keys, pointer events and window commands to a game window, with no remote shell or arbitrary executable selection. Windows uses a single-process Job Object with UI restrictions. Linux uses Bubblewrap with read-only host files, a private temporary directory and network namespace. **These are partial safeguards.** Windows games still run as your user. Linux games can read host files and access X11 and devices. Game consoles, file dialogs and game vulnerabilities could still enable code execution or leak data. Use a dedicated account or disposable machine with no sensitive data. This alpha has not undergone a security audit.
 
 ## Development and releases
 

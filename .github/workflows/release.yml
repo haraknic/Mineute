@@ -30,6 +30,11 @@ jobs:
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
+      - if: runner.os == 'Linux'
+        working-directory: frontend
+        run: |
+          sudo apt-get install -y ffmpeg
+          node player.test.mjs
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -77,4 +82,3 @@ jobs:
           flags=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" packages/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${flags[@]}"
-
