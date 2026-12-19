@@ -67,6 +67,10 @@ func (c *controls) release() {
 		p.Wheel = 0
 		c.game.mouse(c.window, c.mouse, p)
 	}
+	if c.minimized && c.game.manage != nil {
+		c.game.manage(c.window, "restore")
+		c.minimized = false
+	}
 	c.window = ""
 }
 func (c *controls) receive(b []byte) bool {

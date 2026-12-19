@@ -203,7 +203,7 @@ func (a *App) Start(c Config) error {
 			http.Error(w, "Forbidden", 403)
 			return
 		}
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
 		if r.URL.Path == "/play" {
 			a.join(s, game, ip, w, r)
 			return

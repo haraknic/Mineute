@@ -1,11 +1,20 @@
+import { readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { preview } from "vite";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { setTimeout as wait } from "node:timers/promises";
 
+const policy = readFileSync("../app.go", "utf8").match(
+  /"Content-Security-Policy", "([^"]+)"/,
+)[1];
 const server = await preview({
-  preview: { host: "127.0.0.1", port: 4173, strictPort: true },
+  preview: {
+    host: "127.0.0.1",
+    port: 4173,
+    strictPort: true,
+    headers: { "Content-Security-Policy": policy },
+  },
 });
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
@@ -61,6 +70,8 @@ try {
   await page.mouse.click(400, 100); // letterbox
   await page.mouse.click(400, 400);
   await page.keyboard.press("Escape");
+  await page.keyboard.press("w");
+  await until(() => input.includes("1") && input.includes("0"));
   await page.getByRole("button", { name: "Window", exact: true }).click();
   await page.getByRole("button", { name: "Maximize" }).click();
   await until(() => input.includes('{"Window":"maximize"}'));

@@ -92,3 +92,25 @@ func TestStreamAndRelease(t *testing.T) {
 		t.Fatal("history or cleanup failed")
 	}
 }
+
+// Hosted Linux runners lack a GPU. Selecting hardware must still produce frames.
+func TestNoHardwareFallback(t *testing.T) {
+	if os.Getenv("GITHUB_ACTIONS") != "true" {
+		t.Skip("requires a CPU-only CI runner")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	frames := make(chan videoFrame, 1)
+	go encode(ctx, Config{GPU: true, Width: 960, Bitrate: 8, Quality: 6}, []string{"-re", "-f", "lavfi", "-i", "color=blue:s=320x180:r=10"}, frames)
+	select {
+	case f := <-frames:
+		if f.codec != "mjpeg" {
+			t.Fatalf("expected CPU fallback on hosted runner, got %q", f.codec)
+		}
+		if _, err := jpeg.Decode(bytes.NewReader(f.data)); err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("no CPU fallback")
+	}
+}

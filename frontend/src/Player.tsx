@@ -47,6 +47,7 @@ export default function Player() {
       ping = 0,
       last = 0,
       keyboard = 0,
+      controller = 0,
       mapping: string[] = [],
       error = "";
     setPlaying(true);
@@ -73,8 +74,19 @@ export default function Player() {
         c.send("256");
       }
     }, 1000);
+    function updateMask() {
+      const mask = keyboard | bits.current | controller;
+      if (c.readyState === 1 && mask !== last) {
+        last = mask;
+        c.send(String(mask));
+      }
+    }
     function key(e: KeyboardEvent) {
-      if (e.altKey || e.ctrlKey || e.metaKey || !mapping.length) return;
+      if (
+        !mapping.length ||
+        (e.type === "keydown" && (e.altKey || e.ctrlKey || e.metaKey))
+      )
+        return;
       const k = e.code
         .replace(/^Key|^Arrow|^Digit/, "")
         .replace(/^Enter$/, "Return")
@@ -96,6 +108,7 @@ export default function Player() {
           e.preventDefault();
           keyboard =
             e.type === "keydown" ? keyboard | (1 << i) : keyboard & ~(1 << i);
+          updateMask();
         }
       });
     }
@@ -104,14 +117,14 @@ export default function Player() {
       pressed.forEach((k) => send({ Key: k, Down: false }));
       pressed.clear();
       if (c.readyState === 1) c.send("0");
-      last = bits.current = keyboard = 0;
+      last = bits.current = controller = keyboard = 0;
     }
     window.addEventListener("keydown", key);
     window.addEventListener("keyup", key);
     window.addEventListener("blur", release);
     function poll() {
       if (c.readyState >= 2) return;
-      let mask = bits.current | keyboard;
+      let mask = 0;
       let pad: Gamepad | null | undefined;
       try {
         pad = navigator.getGamepads?.()?.find((p) => p?.connected);
@@ -128,10 +141,8 @@ export default function Player() {
           (x < -0.45 ? 2 : x > 0.45 ? 8 : 0) |
           (y < -0.45 ? 1 : y > 0.45 ? 4 : 0);
       }
-      if (c.readyState === 1 && mask !== last) {
-        last = mask;
-        c.send(String(mask));
-      }
+      controller = mask;
+      updateMask();
       requestAnimationFrame(poll);
     }
     poll();
