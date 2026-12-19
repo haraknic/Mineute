@@ -21,6 +21,7 @@ import (
 )
 
 type gameProcess struct {
+	refocus   func(string)
 	nativeKey func(string, string, bool) bool
 	focused   func(string) bool
 	mouse     func(string, pointer, pointer)
@@ -30,6 +31,29 @@ type gameProcess struct {
 	key       func(string, string, bool)
 	capture   func(string) []string
 }
+
+func validPlaytime(n int) bool {
+	switch n {
+	case 0, 1, 5, 10, 15, 30, 60, 90, 120, 360:
+		return true
+	}
+	return false
+}
+func (s *session) remaining(ip string) time.Duration {
+	return time.Duration(s.Playtime)*time.Minute - s.used[ip]
+}
+func (s *session) charge(ip string, d time.Duration) {
+	if s.Playtime == 0 {
+		return
+	}
+	if s.used == nil {
+		s.used = map[string]time.Duration{}
+	}
+	s.used[ip] += d
+}
+
+const expired = "Playtime used up for this IP on this Mineute."
+
 type guest struct {
 	ip   string
 	conn *websocket.Conn
@@ -83,11 +107,16 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 		a.mu.Unlock()
 		return
 	}
+	if s.Playtime != 0 && s.remaining(ip) <= 0 {
+		a.mu.Unlock()
+		c.WriteJSON(map[string]string{"error": expired})
+		return
+	}
 	s.queue = append(s.queue, g)
 	a.mu.Unlock()
 	ctx, cancel := context.WithCancel(s.ctx)
 	defer cancel()
-	ctrl := controls{game: game, cfg: s.Config, held: map[string]bool{}, resized: make(chan struct{}, 1)}
+	ctrl := controls{pad: s.pad, game: game, cfg: s.Config, held: map[string]bool{}, resized: make(chan struct{}, 1)}
 	ping := make(chan struct{}, 1)
 	var canGPU, wantsUDP atomic.Bool
 	c.SetReadLimit(32768)
@@ -173,6 +202,9 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 		}
 	}()
 	var start time.Time
+	var expires <-chan time.Time
+	var limit time.Duration
+	var until time.Time
 	var window string
 	defer func() {
 		ctrl.release()
@@ -180,6 +212,7 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 		defer a.mu.Unlock()
 		s.queue = slices.DeleteFunc(s.queue, func(q *guest) bool { return q == g })
 		if !start.IsZero() {
+			s.charge(ip, time.Since(start))
 			a.state.Seconds[start.Format("2006-01-02")] += int(time.Since(start).Seconds())
 			a.save()
 		}
@@ -213,6 +246,9 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 		c.SetWriteDeadline(time.Now().Add(4 * time.Second))
 		select {
 		case <-ctx.Done():
+			return
+		case <-expires:
+			c.WriteJSON(map[string]string{"error": expired})
 			return
 		case <-disableUDP:
 			link.close()
@@ -271,6 +307,9 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 				ok := game.focused(window)
 				if !ok {
 					ctrl.lostFocus()
+					if game.refocus != nil && !paused && !start.IsZero() && (until.IsZero() || time.Now().Before(until)) {
+						game.refocus(window)
+					}
 				}
 				if lastFocus == nil || ok != *lastFocus {
 					lastFocus = &ok
@@ -303,12 +342,21 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 			a.mu.Unlock()
 			if i != pos {
 				pos = i
-				if c.WriteJSON(map[string]any{"audioBuffer": s.AudioBuffer, "position": pos, "keys": s.Keys, "windows": game.manage != nil && !s.DisableWindow, "mouse": game.mouse != nil && !s.DisableMouse}) != nil {
+				if c.WriteJSON(map[string]any{"gamepad": s.pad != nil, "audioBuffer": s.AudioBuffer, "position": pos, "keys": s.Keys, "windows": game.manage != nil && !s.DisableWindow, "mouse": game.mouse != nil && !s.DisableMouse}) != nil {
 					return
 				}
 			}
 			if i != 0 {
 				continue
+			}
+			if s.Playtime > 0 {
+				a.mu.Lock()
+				limit = s.remaining(ip)
+				a.mu.Unlock()
+				if limit <= 0 {
+					c.WriteJSON(map[string]string{"error": expired})
+					return
+				}
 			}
 			window = game.window()
 			if window == "" {
@@ -337,8 +385,18 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 				continue
 			}
 			if start.IsZero() {
-				ctrl.enable(window)
 				start = time.Now()
+				if limit > 0 {
+					until = start.Add(limit)
+					expires = time.After(limit)
+					ctrl.mu.Lock()
+					ctrl.expires = until
+					ctrl.mu.Unlock()
+					if c.WriteJSON(map[string]int{"playSeconds": int(limit.Round(time.Second) / time.Second)}) != nil {
+						return
+					}
+				}
+				ctrl.enable(window)
 				a.mu.Lock()
 				a.state.Uses[start.Format("2006-01-02")]++
 				recent := append([]string{ip}, a.state.Recent...)

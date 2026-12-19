@@ -224,7 +224,7 @@ func (a *App) CheckUpdates(stream string) (string, error) {
 func (a *App) ApplyUpdate(tag string) error {
 	a.mu.Lock()
 	s := a.updates.pending
-	if a.live != nil || a.updates.applying || s == nil || tag != s.tag {
+	if a.live != nil || a.playing || a.updates.applying || s == nil || tag != s.tag {
 		a.mu.Unlock()
 		return errors.New("Stop hosting and check for updates before restarting")
 	}

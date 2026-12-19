@@ -20,6 +20,9 @@ var appIcon []byte
 var restart *exec.Cmd
 
 func main() {
+	if playerMode() {
+		return
+	}
 	// Create an instance of the app structure
 	app := NewApp()
 

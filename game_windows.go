@@ -109,11 +109,27 @@ func windowControls(processID uint32) *gameProcess {
 		h, _, _ := fg.Call()
 		return h != 0 && owns(h) && fmt.Sprint(h) == id
 	}
+	canRefocus := func() bool {
+		active, _, _ := fg.Call()
+		if active == 0 {
+			return false
+		}
+		var pid uint32
+		windows.GetWindowThreadProcessId(windows.HWND(active), &pid)
+		return pid != 0 && pid != windows.GetCurrentProcessId()
+	}
 	return &gameProcess{
+		refocus: func(id string) {
+			h, err := strconv.ParseUint(id, 10, 64)
+			if err != nil || !owns(uintptr(h)) || !canRefocus() {
+				return
+			}
+			focus.Call(uintptr(h))
+		},
 		focused: focused,
 		nativeKey: func(id, k string, down bool) bool {
 			vk := virtualKey(k)
-			if vk == 0 {
+			if vk == 0 || !(allowed(k) || k == "Shift" || k == "Escape" || k == "Return" || k == "Tab" || k == "BackSpace" || len(k) == 1 && k[0] >= 48 && k[0] <= 57) {
 				return false
 			}
 			if down {
@@ -145,6 +161,9 @@ func windowControls(processID uint32) *gameProcess {
 			n, _ := strconv.ParseUint(id, 10, 64)
 			h := uintptr(n)
 			if !owns(h) {
+				return
+			}
+			if !focused(id) && !canRefocus() {
 				return
 			}
 			switch action {

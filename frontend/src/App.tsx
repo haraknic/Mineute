@@ -149,11 +149,13 @@ function Launcher({
   const [games, library] = saved<string[]>("library", []),
     [path, choose] = useState(games[0] || "");
   const [playing, play] = useState(""),
+    [gamepad, setGamepad] = saved("gamepad", false),
     [external, setExternal] = saved("external", false);
   const [udp, setUDP] = saved("udp", true),
     [adaptive, setAdaptive] = saved("adaptive", true),
     [nativeKeys, setNativeKeys] = saved("nativeKeys", true),
     [wgc, setWGC] = saved("wgc", true);
+  const [playtime, setPlaytime] = useState(0);
   const [port, setPort] = saved("port", 9019),
     [gpu, setGPU] = saved("gpu", false),
     [width, setWidth] = saved("width", 1280),
@@ -271,8 +273,10 @@ function Launcher({
         Password: global ? pw : "",
         Port: port,
         FPS: fps,
+        Playtime: playtime,
         DisableRTC: !udp,
         DisableAdaptive: !adaptive,
+        Gamepad: gamepad,
         MessageKeys: !nativeKeys,
         LegacyCapture: !wgc,
         GPU: gpu,
@@ -315,14 +319,16 @@ function Launcher({
         open("Trust host");
         return;
       }
-      if (external) (window as any).runtime.BrowserOpenURL(u.href);
+      if (!supported && external)
+        (window as any).runtime.BrowserOpenURL(u.href);
       else play(u.origin);
       dialog("");
     } catch {
       fail("Enter a private IPv4 address and port or an HTTPS URL.");
     }
   }
-  if (playing) return <Player origin={playing} back={() => play("")} />;
+  if (playing)
+    return <Player native={supported} origin={playing} back={() => play("")} />;
   const disabled = !supported || !!s.Address;
   const tip = !supported
     ? "Hosting is available on Windows and Linux only."
@@ -508,13 +514,15 @@ function Launcher({
               Light theme
               <Switch checked={light} onChange={() => setLight(!light)} />
             </section>
-            <section className="row">
-              Open connections in external browser
-              <Switch
-                checked={external}
-                onChange={() => setExternal(!external)}
-              />
-            </section>
+            {!supported && (
+              <section className="row">
+                Open connections in external browser
+                <Switch
+                  checked={external}
+                  onChange={() => setExternal(!external)}
+                />
+              </section>
+            )}
             <h2>Hosting defaults</h2>
             <section>
               <label>
@@ -739,6 +747,23 @@ function Launcher({
                     </label>
                     <Button onClick={add}>Browse…</Button>
                     <label>
+                      Playtime per IP
+                      <select
+                        value={playtime}
+                        onChange={(e) => setPlaytime(+e.target.value)}
+                      >
+                        {[1, 5, 10, 15, 30, 60, 90, 120, 360, 0].map((n) => (
+                          <option key={n} value={n}>
+                            {n ? n + "m" : "Unlimited"}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <p>
+                      Reconnecting keeps the remaining time until you stop this
+                      Mineute. Devices sharing an IP share the allowance.
+                    </p>
+                    <label>
                       Access
                       <select
                         value={+global}
@@ -780,10 +805,25 @@ function Launcher({
                   </>
                 ) : (
                   <>
+                    <label>
+                      Virtual gamepad{" "}
+                      <Switch
+                        checked={gamepad}
+                        onChange={() => setGamepad(!gamepad)}
+                      />
+                    </label>
                     <p>
-                      Choose the keyboard keys sent by the directional pad and
-                      four action buttons. PlayStation face buttons follow the
-                      same physical positions.
+                      {gamepad
+                        ? "Send controller buttons, both sticks and triggers directly. Touch uses D-pad and A/B/X/Y. Requires " +
+                          (s.Platform === "windows"
+                            ? "ViGEmBus on the host."
+                            : "host access to /dev/uinput.") +
+                          " Other apps can see the virtual controller."
+                        : "Map controller and touch buttons to keyboard keys."}
+                    </p>
+                    <p>
+                      These keys apply when virtual gamepad is off. PlayStation
+                      face buttons follow the same physical positions.
                     </p>
                     <div className="maps">
                       {labels.map((l, i) => (
@@ -880,7 +920,7 @@ function Launcher({
                   <>
                     <p>
                       Enter the address displayed on your host PC.{" "}
-                      {external
+                      {!supported && external
                         ? "The player opens in your browser."
                         : "Play directly in Mineute."}
                     </p>

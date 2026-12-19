@@ -30,6 +30,7 @@ type State struct {
 	Platform, Address, Error, Version string
 }
 type App struct {
+	playing bool
 	updates updater
 	ctx     context.Context
 	mu      sync.Mutex
@@ -38,6 +39,8 @@ type App struct {
 	live    *session
 }
 type Config struct {
+	Gamepad                                                 bool
+	Playtime                                                int
 	systemTransfer                                          bool
 	DisableRTC, DisableAdaptive, MessageKeys, LegacyCapture bool
 	AudioBuffer                                             int
@@ -48,6 +51,8 @@ type Config struct {
 	Keys                                                    []string
 }
 type session struct {
+	pad      *virtualPad
+	used     map[string]time.Duration
 	attempts int
 	interval time.Time
 	Config
@@ -121,6 +126,7 @@ func (a *App) Stop() { a.mu.Lock(); defer a.mu.Unlock(); a.stop() }
 func (a *App) stop() {
 	if s := a.live; s != nil {
 		s.cancel()
+		s.pad.close()
 		s.server.Close()
 		for _, g := range s.queue {
 			g.conn.Close()
@@ -150,6 +156,9 @@ func (a *App) Start(c Config) error {
 	}
 	if a.live != nil {
 		return errors.New("Stop the current Mineute first")
+	}
+	if !validPlaytime(c.Playtime) {
+		return errors.New("Unsupported playtime limit")
 	}
 	if len(c.Keys) != 8 || c.Port < 1024 || c.Port > 65535 || c.FPS < 10 || c.FPS > 120 {
 		return errors.New("Check port, frame rate and controls")
@@ -198,15 +207,23 @@ func (a *App) Start(c Config) error {
 		return err
 	}
 	s.ctx, s.cancel = context.WithCancel(a.ctx)
+	if c.Gamepad {
+		s.pad, err = openPad()
+		if err != nil {
+			s.cancel()
+			l.Close()
+			return err
+		}
+	}
 	game, err := launch(s.ctx, c.Path)
 	if err != nil {
 		s.cancel()
+		s.pad.close()
 		l.Close()
 		return err
 	}
 	if c.MessageKeys {
 		game.nativeKey = nil
-		game.focused = nil
 	}
 	root, _ := fs.Sub(assets, "frontend/dist")
 	files := http.FileServer(http.FS(root))

@@ -53,9 +53,22 @@ func launch(ctx context.Context, path string) (*gameProcess, error) {
 		w, e := xproto.GetInputFocus(display).Reply()
 		return e == nil && w != nil && fmt.Sprint(w.Focus) == id
 	}
-	return &gameProcess{focused: focused, nativeKey: func(id, k string, down bool) bool {
-		if down && (!focused(id) || window() != id) {
-			return false
+	return &gameProcess{refocus: func(id string) {
+		b, err := exec.CommandContext(ctx, "xdotool", "getactivewindow", "getwindowpid").Output()
+		pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+		if err == nil && pid > 0 && pid != os.Getpid() && window() == id {
+			exec.CommandContext(ctx, "xdotool", "windowactivate", id).Run()
+		}
+	}, focused: focused, nativeKey: func(id, k string, down bool) bool {
+		if down {
+			n, err := strconv.ParseUint(id, 10, 32)
+			if err != nil || window() != id {
+				return false
+			}
+			state, err := xproto.QueryPointer(display, xproto.Window(n)).Reply()
+			if err != nil || state == nil || state.Mask&(xproto.ModMaskControl|xproto.ModMask1|xproto.ModMask4) != 0 || !focused(id) {
+				return false
+			}
 		}
 		if k == "Space" || len(k) == 1 {
 			k = strings.ToLower(k)

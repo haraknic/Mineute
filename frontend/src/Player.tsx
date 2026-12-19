@@ -16,7 +16,8 @@ export function ordinal(n: number) {
 export default function Player({
   origin = location.origin,
   back,
-}: { origin?: string; back?: () => void } = {}) {
+  native = false,
+}: { native?: boolean; origin?: string; back?: () => void } = {}) {
   const host = new URL(origin).host;
   const remote = origin.startsWith("https:");
   const [focused, focus] = useState(true),
@@ -34,6 +35,7 @@ export default function Player({
   const [encoder, setEncoder] = useState(""),
     [windows, setWindows] = useState(false),
     [mouse, setMouse] = useState(false);
+  const [left, remaining] = useState(0);
   const [audioFailed, setAudioFailed] = useState(false);
   const [menu, setMenu] = useState(false);
   function send(event: object) {
@@ -48,6 +50,20 @@ export default function Player({
   useEffect(() => () => ws.current?.close(), []);
   async function join() {
     dial(true);
+    if (native) {
+      message(
+        "Playing in Mineute · F11 fullscreen · Close the player to disconnect",
+      );
+      try {
+        await (window as any).go.main.App.NativePlay(origin, password);
+        message("Disconnected");
+      } catch (e) {
+        message(String(e));
+      } finally {
+        dial(false);
+      }
+      return;
+    }
     let endpoint: string;
     try {
       endpoint = back
@@ -84,6 +100,8 @@ export default function Player({
     c.binaryType = "arraybuffer";
     const ac = new AudioContext();
     ac.resume();
+    let deadline = 0;
+    remaining(0);
     setAudioFailed(false);
     const audio = soundQueue(ac);
     let delay = 100,
@@ -92,6 +110,8 @@ export default function Player({
       last = 0,
       keyboard = 0,
       controller = 0,
+      passthrough = false,
+      lastPad = "",
       mapping: string[] = [],
       error = "";
     setPlaying(true);
@@ -110,6 +130,10 @@ export default function Player({
 
     const timer = setInterval(() => {
       if (c.readyState === 1) c.send("report:" + count);
+      if (deadline)
+        remaining(
+          Math.max(0, Math.ceil((deadline - performance.now()) / 1000)),
+        );
       FPS(count);
       count = 0;
       if (c.readyState === 1) {
@@ -118,7 +142,7 @@ export default function Player({
       }
     }, 1000);
     function updateMask() {
-      const mask = keyboard | bits.current | controller;
+      const mask = keyboard | (passthrough ? 0 : bits.current) | controller;
       if (c.readyState === 1 && mask !== last) {
         last = mask;
         c.send(String(mask));
@@ -161,6 +185,10 @@ export default function Player({
       pressed.forEach((k) => send({ Key: k, Down: false }));
       pressed.clear();
       if (c.readyState === 1) c.send("0");
+      if (passthrough) {
+        send({ Pad: { Buttons: 0, Axes: [0, 0, 0, 0], Triggers: [0, 0] } });
+        lastPad = "";
+      }
       last = bits.current = controller = keyboard = 0;
     }
     window.addEventListener("keydown", key, true);
@@ -175,7 +203,29 @@ export default function Player({
       } catch {
         // Browsers can deny gamepad access on HTTP. Keep touch and keyboard usable.
       }
-      if (pad && document.hasFocus()) {
+      if (passthrough) {
+        if (!document.hasFocus()) pad = null;
+        let Buttons = 0;
+        for (let i = 0; i < 16; i++)
+          if (pad?.buttons[i]?.pressed) Buttons |= 1 << i;
+        [12, 14, 13, 15, 0, 1, 2, 3].forEach((b, i) => {
+          if (bits.current & (1 << i)) Buttons |= 1 << b;
+        });
+        const Pad = {
+          Buttons,
+          Axes: [0, 1, 2, 3].map((i) =>
+            Math.round((pad?.axes[i] ?? 0) * 32767),
+          ),
+          Triggers: [6, 7].map((i) =>
+            Math.round((pad?.buttons[i]?.value ?? 0) * 255),
+          ),
+        };
+        const value = JSON.stringify(Pad);
+        if (value !== lastPad) {
+          send({ Pad });
+          lastPad = value;
+        }
+      } else if (pad && document.hasFocus()) {
         const buttons = pad.buttons;
         [12, 14, 13, 15, 0, 1, 2, 3].forEach((b, i) => {
           if (buttons[b]?.pressed) mask |= 1 << i;
@@ -193,6 +243,11 @@ export default function Player({
     c.onmessage = (e) => {
       if (typeof e.data === "string") {
         const data = JSON.parse(e.data);
+        if (data.playSeconds !== undefined) {
+          deadline = performance.now() + data.playSeconds * 1000;
+          remaining(data.playSeconds);
+          return;
+        }
         if (data.error) {
           error = data.error;
           return;
@@ -228,6 +283,7 @@ export default function Player({
         delay = data.audioBuffer || 100;
         setWindows(data.windows);
         setMouse(data.mouse);
+        passthrough = !!data.gamepad;
         mapping = data.keys;
         setKeys(mapping);
         message(
@@ -302,6 +358,11 @@ export default function Player({
 
           <strong>{msg}</strong>
           <small>
+            {left > 0 &&
+              Math.floor(left / 60) +
+                ":" +
+                String(left % 60).padStart(2, "0") +
+                " left · "}
             {fps} FPS · {remote ? "" : host + " · "}
             {ms} ms · {encoder} · {capture} · {network}{" "}
             {budget > 0 && " · " + budget + " Mbps cap"}
@@ -353,8 +414,8 @@ export default function Player({
                 className={"pad p" + i}
                 style={{
                   [i < 4 ? "left" : "right"]:
-                    [10, 2, 10, 18, 10, 2, 18, 10][i] + "vmin",
-                  bottom: [18, 10, 2, 10, 2, 10, 10, 18][i] + "vmin",
+                    [12, 2, 12, 22, 12, 2, 22, 12][i] + "vmin",
+                  bottom: [22, 12, 2, 12, 2, 12, 12, 22][i] + "vmin",
                 }}
                 onPointerDown={(e) => {
                   e.currentTarget.setPointerCapture(e.pointerId);
