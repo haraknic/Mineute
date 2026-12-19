@@ -73,7 +73,12 @@ export default function Player({
       });
       player.accept(bytes, reliable);
     }
-    const chunk = assembler((frame) => accept(frame, false));
+    let udpSince = 0,
+      minOffset = Infinity;
+    const chunk = assembler((frame) => {
+      udpSince = performance.now();
+      accept(frame, false);
+    });
 
     ws.current = c;
     c.binaryType = "arraybuffer";
@@ -232,6 +237,13 @@ export default function Player({
         );
       } else if (new Uint8Array(e.data)[0] === 0) {
         audio(e.data, delay);
+      } else if (new Uint8Array(e.data)[0] === 3) {
+        const now = performance.now(),
+          offset = now - Number(new DataView(e.data).getBigUint64(1));
+        minOffset = Math.min(offset, minOffset + 0.05);
+        if ((udpSince && now - udpSince < 100) || offset - minOffset > 55)
+          c.send("ack");
+        else accept(e.data.slice(9), true);
       } else if (new Uint8Array(e.data)[0] === 4) {
         chunk(e.data.slice(1));
       } else {

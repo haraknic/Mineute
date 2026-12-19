@@ -38,6 +38,8 @@ jobs:
         run: |
           sudo apt-get install -y ffmpeg
           node player.test.mjs
+          cd ..
+          MINEUTE_LIVE=1 go test -tags webkit2_41 -run "^TestBuiltPlayer$" -timeout 75s .
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |

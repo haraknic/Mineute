@@ -24,7 +24,11 @@ func udpPeer(lite bool, remote string) (*webrtc.PeerConnection, error) {
 	settings.SetLite(lite)
 	settings.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
 	if parsed := net.ParseIP(remote); parsed != nil {
-		settings.SetRemoteIPFilter(func(candidate net.IP) bool { return parsed.Equal(candidate) })
+		if parsed.IsLoopback() {
+			settings.SetIncludeLoopbackCandidate(true)
+		} else {
+			settings.SetRemoteIPFilter(func(candidate net.IP) bool { return parsed.Equal(candidate) })
+		}
 	}
 	return webrtc.NewAPI(webrtc.WithSettingEngine(settings)).NewPeerConnection(webrtc.Configuration{})
 }

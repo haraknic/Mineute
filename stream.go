@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/binary"
 	"fmt"
 	"github.com/gorilla/websocket"
 	"github.com/pion/webrtc/v4"
@@ -103,6 +104,7 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 	}
 	rate := rateControl{rate: ceiling, ceiling: ceiling}
 	var reportTime time.Time
+	silentReports := 0
 	var canSend bool
 	var lastFocus *bool
 	var outstanding atomic.Int32
@@ -199,6 +201,9 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 		outstanding.Store(0)
 		cfg := s.Config
 		cfg.GPU = cfg.GPU && canGPU.Load()
+		if cfg.GPU && !s.DisableAdaptive {
+			cfg.Bitrate = min(cfg.Bitrate, rate.rate)
+		}
 		frames = make(chan videoFrame, 1)
 		go encode(captureCtx, cfg, append([]string{"-framerate", fmt.Sprint(s.FPS)}, game.capture(window)...), frames)
 	}
@@ -224,6 +229,16 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 			}
 		case shown := <-reports:
 			if !reportTime.IsZero() && time.Since(reportTime) > 700*time.Millisecond {
+				if link.open() && rate.sent >= 5 && shown == 0 {
+					silentReports++
+				} else {
+					silentReports = 0
+				}
+				if silentReports >= 2 {
+					link.close()
+					link = nil
+					negotiated = true
+				}
 				rate.received = shown
 				if !s.DisableAdaptive {
 					rate.adjust()
@@ -333,6 +348,10 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 			}
 			if frame.codec != codec {
 				codec = frame.codec
+				if codec == "mjpeg" && rate.ceiling < 80 {
+					rate.ceiling = 80
+					rate.rate = 80
+				}
 				if reportTime.IsZero() {
 					reportTime = time.Now()
 				}
@@ -358,6 +377,13 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 					rate.blocked++
 				}
 				continue
+			}
+			if wantsUDP.Load() {
+				packet := make([]byte, 9+len(data))
+				packet[0] = 3
+				binary.BigEndian.PutUint64(packet[1:], uint64(frame.ready.UnixMilli()))
+				copy(packet[9:], data)
+				data = packet
 			}
 			outstanding.Add(1)
 			if c.WriteMessage(websocket.BinaryMessage, data) != nil {

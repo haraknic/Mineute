@@ -26,7 +26,7 @@ export function playback(
     height: number,
     at: number,
   ) {
-    if (!closed && (!pending || performance.now() - at < 24)) {
+    if (!closed && performance.now() - at < (pending ? 24 : 100)) {
       if (canvas.width !== width || canvas.height !== height) {
         canvas.width = width;
         canvas.height = height;
@@ -45,6 +45,7 @@ export function playback(
   }
   function fallback() {
     if (!closed && !failed) {
+      if (decoder && decoder.state !== "closed") decoder.close();
       failed = true;
       send("cpu");
     }
