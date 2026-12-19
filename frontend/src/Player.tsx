@@ -68,10 +68,16 @@ export default function Player() {
     function poll() {
       if (c.readyState >= 2) return;
       let mask = bits.current | keyboard;
-      const pad = navigator.getGamepads?.()?.find((p) => p?.connected);
+      let pad: Gamepad | null | undefined;
+      try {
+        pad = navigator.getGamepads?.()?.find((p) => p?.connected);
+      } catch {
+        // Browsers can deny gamepad access on HTTP. Keep touch and keyboard usable.
+      }
       if (pad) {
+        const buttons = pad.buttons;
         [12, 14, 13, 15, 0, 1, 2, 3].forEach((b, i) => {
-          if (pad.buttons[b]?.pressed) mask |= 1 << i;
+          if (buttons[b]?.pressed) mask |= 1 << i;
         });
         const [x, y] = pad.axes;
         mask |=

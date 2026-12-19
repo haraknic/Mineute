@@ -191,7 +191,7 @@ function Launcher({
     try {
       await api.Start({
         Path: path,
-        Domain: global ? domain.trim() : "",
+        Domain: global ? domain.trim().toLowerCase() : "",
         Password: global ? pw : "",
         Port: port,
         FPS: fps,

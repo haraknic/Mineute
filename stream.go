@@ -42,6 +42,21 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 		return
 	}
 	defer c.Close()
+	if s.Domain != "" {
+		a.mu.Lock()
+		now := time.Now()
+		if now.Sub(s.interval) >= time.Minute {
+			s.interval = now
+			s.attempts = 0
+		}
+		s.attempts++
+		limited := s.attempts > 30
+		a.mu.Unlock()
+		if limited {
+			c.WriteJSON(map[string]string{"error": "Too many connections. Wait one minute."})
+			return
+		}
+	}
 	c.SetReadLimit(512)
 	c.SetReadDeadline(time.Now().Add(8 * time.Second))
 	_, pw, e := c.ReadMessage()
@@ -120,7 +135,7 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 				if c.WriteJSON(map[string]bool{"pong": true}) != nil {
 					return
 				}
-			} else if frames != nil {
+			} else if !start.IsZero() {
 				apply(n)
 			}
 		case <-tick.C:
@@ -147,7 +162,7 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 				continue
 			}
 			frames = make(chan []byte, 1)
-			go video(ctx, s, game.capture(window), frames)
+			go video(ctx, append([]string{"-framerate", fmt.Sprint(s.FPS)}, game.capture(window)...), frames)
 			if s.Audio != "" {
 				sound = make(chan []byte, 5)
 				go audio(ctx, s.Audio, sound)
@@ -182,9 +197,9 @@ func splitJPEG(b []byte, atEOF bool) (int, []byte, error) {
 	}
 	return 0, nil, nil
 }
-func video(ctx context.Context, s *session, args []string, out chan []byte) {
+func video(ctx context.Context, args []string, out chan []byte) {
 	defer close(out)
-	args = slices.Insert(args, 0, "-framerate", fmt.Sprint(s.FPS))
+
 	cmd := exec.CommandContext(ctx, "ffmpeg", append(args, "-vf", "scale=w='min(1280,iw)':h=-2", "-q:v", "6", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1")...)
 	quiet(cmd)
 	pipe, e := cmd.StdoutPipe()
