@@ -3,8 +3,10 @@ package main
 import (
 	"fmt"
 	"golang.org/x/sys/windows"
+	"os"
 	"runtime"
 	"testing"
+	"time"
 	"unsafe"
 )
 
@@ -47,6 +49,58 @@ func TestWindowsMessages(t *testing.T) {
 		}
 		if got == 0 || m.W != tc.wp || tc.lp != 0 && m.L != tc.lp {
 			t.Fatalf("event %#x got %+v", tc.id, m)
+		}
+	}
+}
+
+// On an interactive GitHub Windows runner, exercise SendInput against our
+// own focused fixture. No input is generated during local test runs.
+func TestForegroundScanCode(t *testing.T) {
+	if os.Getenv("GITHUB_ACTIONS") != "true" || os.Getenv("RUNNER_ENVIRONMENT") != "github-hosted" {
+		t.Skip("hosted runner only")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	u := windows.NewLazySystemDLL("user32.dll")
+	class, _ := windows.UTF16PtrFromString("STATIC")
+	hwnd, _, err := u.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(class)), 0, 0x90000000, 0, 0, 201, 101, 0, 0, 0, 0)
+	if hwnd == 0 {
+		t.Fatal(err)
+	}
+	defer u.NewProc("DestroyWindow").Call(hwnd)
+	u.NewProc("SetForegroundWindow").Call(hwnd)
+	id := fmt.Sprint(hwnd)
+	g := windowControls(windows.GetCurrentProcessId())
+	if !g.focused(id) {
+		t.Skip("no foreground desktop")
+	}
+	if !g.nativeKey(id, "W", true) {
+		t.Fatal("scan code not accepted")
+	}
+	if !g.nativeKey(id, "W", false) {
+		t.Fatal("key release not accepted")
+	}
+	type message struct {
+		Window     uintptr
+		ID         uint32
+		Key, Flags uintptr
+		Time       uint32
+		X, Y       int32
+		Private    uint32
+	}
+	peek := u.NewProc("PeekMessageW")
+	for _, kind := range []uintptr{0x100, 0x101} {
+		var event message
+		deadline := time.Now().Add(time.Second)
+		for time.Now().Before(deadline) {
+			n, _, _ := peek.Call(uintptr(unsafe.Pointer(&event)), hwnd, kind, kind, 1)
+			if n != 0 {
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		if event.Key != 'W' || event.Flags>>16&255 != 0x11 {
+			t.Fatalf("expected W scan code, got %+v", event)
 		}
 	}
 }

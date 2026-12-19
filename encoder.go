@@ -37,12 +37,22 @@ func encode(ctx context.Context, c Config, args []string, out chan videoFrame) {
 	defer close(out)
 	if wgcWindow(args) != "" && !c.LegacyCapture {
 		if c.GPU {
-			for _, codec := range []string{"h264_nvenc", "h264_amf", "h264_qsv"} {
-				if ctx.Err() != nil {
-					return
+			// Some adapters support hardware H.264 but reject shared BGRA
+			// textures. Keep WGC and retry with system-memory conversion.
+		hardware:
+			for _, transfer := range []bool{false, true} {
+				c.systemTransfer = transfer
+				codecs := []string{"h264_nvenc", "h264_amf"}
+				if transfer {
+					codecs = []string{"h264_amf", "h264_nvenc", "h264_qsv"}
 				}
-				if runEncoder(ctx, c, args, codec, out) {
-					break
+				for _, codec := range codecs {
+					if ctx.Err() != nil {
+						return
+					}
+					if runEncoder(ctx, c, args, codec, out) {
+						break hardware
+					}
 				}
 			}
 		}
@@ -78,6 +88,9 @@ func captureMode(c Config, args []string, codec string) string {
 	}
 	if c.LegacyCapture {
 		return "GDI"
+	}
+	if c.systemTransfer && codec != "mjpeg" {
+		return "WGC · system memory"
 	}
 	if codec == "h264_nvenc" || codec == "h264_amf" {
 		return "WGC · D3D11"

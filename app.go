@@ -38,6 +38,7 @@ type App struct {
 	live    *session
 }
 type Config struct {
+	systemTransfer                                          bool
 	DisableRTC, DisableAdaptive, MessageKeys, LegacyCapture bool
 	AudioBuffer                                             int
 	SyncCursor                                              bool

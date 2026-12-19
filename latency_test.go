@@ -90,6 +90,11 @@ func TestWGC(t *testing.T) {
 	if !strings.Contains(strings.Join(encoderArgs(cfg, input, "mjpeg"), " "), "hwdownload") {
 		t.Fatal("missing CPU transfer")
 	}
+	cfg.systemTransfer = true
+	fallback := strings.Join(encoderArgs(cfg, input, "h264_amf"), " ")
+	if !strings.Contains(fallback, "hwdownload,format=bgra,scale") || !strings.Contains(fallback, "-pix_fmt nv12") || strings.Contains(fallback, "gdigrab") {
+		t.Fatal(fallback)
+	}
 	cfg.LegacyCapture = true
 	if !strings.Contains(strings.Join(encoderArgs(cfg, input, "mjpeg"), " "), "gdigrab") {
 		t.Fatal("missing compatibility capture")
