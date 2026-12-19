@@ -27,21 +27,32 @@ type Stats struct {
 }
 type State struct {
 	Stats
-	Platform, Address, Error string
+	Platform, Address, Error, Version string
 }
 type App struct {
-	ctx   context.Context
-	mu    sync.Mutex
-	state State
-	file  string
-	live  *session
+	playing bool
+	updates updater
+	ctx     context.Context
+	mu      sync.Mutex
+	state   State
+	file    string
+	live    *session
 }
 type Config struct {
-	Path, Password, Domain, Audio string
-	Port, FPS                     int
-	Keys                          []string
+	Gamepad                                                 bool
+	Playtime                                                int
+	systemTransfer                                          bool
+	DisableRTC, DisableAdaptive, MessageKeys, LegacyCapture bool
+	AudioBuffer                                             int
+	SyncCursor                                              bool
+	Path, Password, Domain, Audio                           string
+	Port, FPS, Width, Quality, Bitrate                      int
+	GPU, DisableMouse, DisableWindow                        bool
+	Keys                                                    []string
 }
 type session struct {
+	pad      *virtualPad
+	used     map[string]time.Duration
 	attempts int
 	interval time.Time
 	Config
@@ -60,6 +71,7 @@ func NewApp() *App {
 		b, _ := os.ReadFile(a.file)
 		json.Unmarshal(b, &a.state.Stats)
 	}
+	a.state.Version = version
 	a.state.Platform = runtime.GOOS
 	if a.state.Blocked == nil {
 		a.state.Blocked = map[string]bool{}
@@ -114,6 +126,7 @@ func (a *App) Stop() { a.mu.Lock(); defer a.mu.Unlock(); a.stop() }
 func (a *App) stop() {
 	if s := a.live; s != nil {
 		s.cancel()
+		s.pad.close()
 		s.server.Close()
 		for _, g := range s.queue {
 			g.conn.Close()
@@ -135,11 +148,23 @@ func localNets() []*net.IPNet {
 func (a *App) Start(c Config) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.updates.applying {
+		return errors.New("Restarting for an update")
+	}
+	if c.AudioBuffer != 60 && c.AudioBuffer != 160 {
+		c.AudioBuffer = 100
+	}
 	if a.live != nil {
 		return errors.New("Stop the current Mineute first")
 	}
-	if len(c.Keys) != 8 || c.Port < 1024 || c.Port > 65535 || c.FPS < 10 || c.FPS > 60 {
+	if !validPlaytime(c.Playtime) {
+		return errors.New("Unsupported playtime limit")
+	}
+	if len(c.Keys) != 8 || c.Port < 1024 || c.Port > 65535 || c.FPS < 10 || c.FPS > 120 {
 		return errors.New("Check port, frame rate and controls")
+	}
+	if (c.Width != 960 && c.Width != 1280 && c.Width != 1920) || c.Quality < 3 || c.Quality > 15 || c.Bitrate < 2 || c.Bitrate > 60 {
+		return errors.New("Invalid encoder settings")
 	}
 	for _, k := range c.Keys {
 		if !allowed(k) {
@@ -182,11 +207,23 @@ func (a *App) Start(c Config) error {
 		return err
 	}
 	s.ctx, s.cancel = context.WithCancel(a.ctx)
+	if c.Gamepad {
+		s.pad, err = openPad()
+		if err != nil {
+			s.cancel()
+			l.Close()
+			return err
+		}
+	}
 	game, err := launch(s.ctx, c.Path)
 	if err != nil {
 		s.cancel()
+		s.pad.close()
 		l.Close()
 		return err
+	}
+	if c.MessageKeys {
+		game.nativeKey = nil
 	}
 	root, _ := fs.Sub(assets, "frontend/dist")
 	files := http.FileServer(http.FS(root))
@@ -199,7 +236,7 @@ func (a *App) Start(c Config) error {
 			http.Error(w, "Forbidden", 403)
 			return
 		}
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
 		if r.URL.Path == "/play" {
 			a.join(s, game, ip, w, r)
 			return

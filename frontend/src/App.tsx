@@ -21,6 +21,7 @@ import Player, { labels } from "./Player";
 import "./App.css";
 
 type Status = {
+  Version: string;
   Platform: string;
   Address: string;
   Error: string;
@@ -136,6 +137,7 @@ function Launcher({
     [global, remote] = useState(false),
     [error, fail] = useState("");
   const [s, status] = useState<Status>({
+    Version: "",
     Platform: "",
     Address: "",
     Error: "",
@@ -146,8 +148,24 @@ function Launcher({
   });
   const [games, library] = saved<string[]>("library", []),
     [path, choose] = useState(games[0] || "");
+  const [playing, play] = useState(""),
+    [gamepad, setGamepad] = saved("gamepad", false),
+    [external, setExternal] = saved("external", false);
+  const [udp, setUDP] = saved("udp", true),
+    [adaptive, setAdaptive] = saved("adaptive", true),
+    [nativeKeys, setNativeKeys] = saved("nativeKeys", true),
+    [wgc, setWGC] = saved("wgc", true);
+  const [playtime, setPlaytime] = useState(0);
   const [port, setPort] = saved("port", 9019),
+    [gpu, setGPU] = saved("gpu", false),
+    [width, setWidth] = saved("width", 1280),
+    [quality, setQuality] = saved("quality", 6),
+    [bitrate, setBitrate] = saved("bitrate", 12),
+    [mouse, setMouse] = saved("mouse", true),
+    [manage, setManage] = saved("manage", true),
     [fps, setFPS] = saved("fps", 30),
+    [audioBuffer, setAudioBuffer] = saved("audioBuffer", 100),
+    [syncCursor, setSyncCursor] = saved("syncCursor", false),
     [audio, setAudio] = saved("audio", "");
   const [keys, map] = saved("keys", [
     "W",
@@ -163,6 +181,66 @@ function Launcher({
     [domain, host] = saved("host", ""),
     [address, connect] = useState("");
   const supported = ["windows", "linux"].includes(s.Platform);
+  const [channel, setChannel] = saved("channel", "");
+  const stream =
+    channel ||
+    (s.Version.includes("-alpha")
+      ? "alpha"
+      : s.Version.includes("-")
+        ? "beta"
+        : "stable");
+  const [check, recheck] = useState(0),
+    [checking, busy] = useState(false),
+    [ready, stage] = useState(""),
+    [updateNote, note] = useState(""),
+    [ask, prompt] = useState(false),
+    [installing, apply] = useState(false);
+  useEffect(() => {
+    if (!s.Version) return;
+    if (!channel) setChannel(stream);
+    let stopped = false;
+    busy(true);
+    stage("");
+    prompt(false);
+    note("Checking GitHub and downloading any newer release…");
+    const timer = setTimeout(
+      () =>
+        api
+          .CheckUpdates(stream)
+          .then((tag: string) => {
+            if (stopped) return;
+            stage(tag);
+            prompt(!!tag);
+            note(
+              tag
+                ? "Downloaded and verified " + tag
+                : "Up to date on this stream.",
+            );
+          })
+          .catch((e: unknown) => {
+            if (!stopped) note("Update check failed. " + String(e));
+          })
+          .finally(() => {
+            if (!stopped) busy(false);
+          }),
+      100,
+    );
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [s.Version, stream, check]);
+  async function install() {
+    apply(true);
+    try {
+      await api.ApplyUpdate(ready);
+    } catch (e) {
+      apply(false);
+      prompt(false);
+      note(String(e));
+      go(3);
+    }
+  }
   const refresh = () => api.Status().then(status);
   useEffect(() => {
     refresh();
@@ -195,8 +273,22 @@ function Launcher({
         Password: global ? pw : "",
         Port: port,
         FPS: fps,
+        Playtime: playtime,
+        DisableRTC: !udp,
+        DisableAdaptive: !adaptive,
+        Gamepad: gamepad,
+        MessageKeys: !nativeKeys,
+        LegacyCapture: !wgc,
+        GPU: gpu,
+        Width: width,
+        Quality: quality,
+        Bitrate: bitrate,
+        DisableMouse: !mouse,
+        DisableWindow: !manage,
         Keys: keys,
-        Audio: audio,
+        Audio: audio.trim(),
+        AudioBuffer: audioBuffer,
+        SyncCursor: mouse && syncCursor,
       });
       dialog("");
       refresh();
@@ -227,12 +319,16 @@ function Launcher({
         open("Trust host");
         return;
       }
-      (window as any).runtime.BrowserOpenURL(u.href);
+      if (!supported && external)
+        (window as any).runtime.BrowserOpenURL(u.href);
+      else play(u.origin);
       dialog("");
     } catch {
       fail("Enter a private IPv4 address and port or an HTTPS URL.");
     }
   }
+  if (playing)
+    return <Player native={supported} origin={playing} back={() => play("")} />;
   const disabled = !supported || !!s.Address;
   const tip = !supported
     ? "Hosting is available on Windows and Linux only."
@@ -263,10 +359,10 @@ function Launcher({
     <div className="layout">
       <aside>
         <header>
-          <i>
-            <Games24Regular />
-          </i>
-          Mineute
+          <img src="/mineute.svg" width={36} height={36} alt="" />
+          <span>
+            Mineute<small className="version">{s.Version}</small>
+          </span>
         </header>
         {pages.map((p, i) => (
           <button
@@ -377,17 +473,172 @@ function Launcher({
         {page === 2 && <Stats s={s} />}
         {page === 3 && (
           <>
+            <h2>Updates</h2>
+            <section>
+              <div className="row">
+                <b>Mineute {s.Version}</b>
+                <Button
+                  disabled={checking || installing}
+                  onClick={() => (ready ? prompt(true) : recheck(check + 1))}
+                >
+                  {checking
+                    ? "Checking…"
+                    : ready
+                      ? "Restart to update"
+                      : "Check for updates"}
+                </Button>
+              </div>
+              <label>
+                Release stream
+                <select
+                  value={stream}
+                  disabled={installing || checking}
+                  onChange={(e) => {
+                    stage("");
+                    setChannel(e.target.value);
+                  }}
+                >
+                  <option value="stable">Stable</option>
+                  <option value="beta">Beta + stable</option>
+                  <option value="alpha">Alpha + beta + stable</option>
+                </select>
+              </label>
+              <p role="status">{updateNote}</p>
+              <p>
+                Mineute checks at startup. Newer versions download
+                automatically. You choose when to restart.
+              </p>
+            </section>
             <h2>Appearance</h2>
             <section className="row">
               Light theme
               <Switch checked={light} onChange={() => setLight(!light)} />
             </section>
+            {!supported && (
+              <section className="row">
+                Open connections in external browser
+                <Switch
+                  checked={external}
+                  onChange={() => setExternal(!external)}
+                />
+              </section>
+            )}
             <h2>Hosting defaults</h2>
             <section>
               <label>
+                Foreground keyboard input
+                <Switch
+                  checked={nativeKeys}
+                  onChange={() => setNativeKeys(!nativeKeys)}
+                />
+              </label>
+              <p>
+                Keep the game focused on the host. Turn off to use window
+                messages only.
+              </p>
+              {s.Platform === "windows" && (
+                <label>
+                  Windows Graphics Capture
+                  <Switch checked={wgc} onChange={() => setWGC(!wgc)} />
+                </label>
+              )}
+              <label>
+                WebRTC video over UDP
+                <Switch checked={udp} onChange={() => setUDP(!udp)} />
+              </label>
+              <label>
+                Adaptive video bitrate
+                <Switch
+                  checked={adaptive}
+                  onChange={() => setAdaptive(!adaptive)}
+                />
+              </label>
+              <p>
+                Automatically reduce video traffic when the player falls behind.
+              </p>
+            </section>
+            <section>
+              <label>
+                GPU encoding
+                <Switch checked={gpu} onChange={() => setGPU(!gpu)} />
+              </label>
+              <p>
+                {gpu
+                  ? "Try NVIDIA, Intel, AMD or VA-API H.264. Falls back to CPU if unavailable."
+                  : "CPU · Motion JPEG"}
+                . Changes apply to new sessions.
+              </p>
+              {gpu && (
+                <label>
+                  GPU bitrate
+                  <select
+                    value={bitrate}
+                    onChange={(e) => setBitrate(+e.target.value)}
+                  >
+                    {[4, 8, 12, 20, 35, 50].map((n) => (
+                      <option key={n} value={n}>
+                        {n} Mbps
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label>
+                CPU image quality
+                <select
+                  value={quality}
+                  onChange={(e) => setQuality(+e.target.value)}
+                >
+                  <option value={10}>Low bandwidth</option>
+                  <option value={6}>Balanced</option>
+                  <option value={3}>High detail</option>
+                </select>
+              </label>
+              <label>
+                Maximum width
+                <select
+                  value={width}
+                  onChange={(e) => setWidth(+e.target.value)}
+                >
+                  {[960, 1280, 1920].map((n) => (
+                    <option key={n} value={n}>
+                      {n} px
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Mouse movement and clicks
+                <Switch checked={mouse} onChange={() => setMouse(!mouse)} />
+              </label>
+              {s.Platform === "windows" && mouse && (
+                <>
+                  <label>
+                    Sync host cursor
+                    <Switch
+                      checked={syncCursor}
+                      onChange={() => setSyncCursor(!syncCursor)}
+                    />
+                  </label>
+                  <p>
+                    Enable for games that read the physical cursor. Players can
+                    move your cursor inside the foreground game window.
+                  </p>
+                </>
+              )}
+              {s.Platform === "windows" && (
+                <label>
+                  Game window controls
+                  <Switch
+                    checked={manage}
+                    onChange={() => setManage(!manage)}
+                  />
+                </label>
+              )}
+              <label>
                 Frame rate
                 <select value={fps} onChange={(e) => setFPS(+e.target.value)}>
-                  {[15, 24, 30, 45, 60].map((f) => (
+                  {[15, 24, 30, 45, 60, 90, 120].map((f) => (
                     <option key={f}>{f}</option>
                   ))}
                 </select>
@@ -403,6 +654,17 @@ function Launcher({
                 />
               </label>
               <label>
+                Audio buffer
+                <select
+                  value={audioBuffer}
+                  onChange={(e) => setAudioBuffer(+e.target.value)}
+                >
+                  <option value={60}>60 ms · Low latency</option>
+                  <option value={100}>100 ms · Balanced</option>
+                  <option value={160}>160 ms · Smoother</option>
+                </select>
+              </label>
+              <label>
                 Audio capture device
                 <input
                   placeholder="Silent by default"
@@ -411,13 +673,38 @@ function Launcher({
                 />
               </label>
               <p>
-                Use a DirectShow loopback device on Windows or a PulseAudio
-                monitor on Linux. This can share all system audio.
+                If sound cuts out, try the 160 ms buffer. Use a DirectShow
+                loopback device on Windows or a PulseAudio monitor on Linux.
+                This can share all system audio.
               </p>
             </section>
           </>
         )}
       </main>
+      {ready && ask && !modal && (
+        <div className="shade">
+          <section role="dialog" aria-modal="true">
+            <h2>Restart Mineute to Apply Update {ready}?</h2>
+            <p>
+              {s.Address
+                ? "Stop hosting before restarting."
+                : "The update is downloaded and verified. Mineute will close and reopen."}
+            </p>
+            <div className="actions">
+              <Button
+                appearance="primary"
+                disabled={!!s.Address || installing}
+                onClick={install}
+              >
+                {installing ? "Restarting…" : "Restart now"}
+              </Button>
+              <Button disabled={installing} onClick={() => prompt(false)}>
+                Later
+              </Button>
+            </div>
+          </section>
+        </div>
+      )}
       {modal && (
         <div className="shade">
           <section role="dialog" aria-modal="true">
@@ -460,6 +747,23 @@ function Launcher({
                     </label>
                     <Button onClick={add}>Browse…</Button>
                     <label>
+                      Playtime per IP
+                      <select
+                        value={playtime}
+                        onChange={(e) => setPlaytime(+e.target.value)}
+                      >
+                        {[1, 5, 10, 15, 30, 60, 90, 120, 360, 0].map((n) => (
+                          <option key={n} value={n}>
+                            {n ? n + "m" : "Unlimited"}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <p>
+                      Reconnecting keeps the remaining time until you stop this
+                      Mineute. Devices sharing an IP share the allowance.
+                    </p>
+                    <label>
                       Access
                       <select
                         value={+global}
@@ -501,16 +805,32 @@ function Launcher({
                   </>
                 ) : (
                   <>
+                    <label>
+                      Virtual gamepad{" "}
+                      <Switch
+                        checked={gamepad}
+                        onChange={() => setGamepad(!gamepad)}
+                      />
+                    </label>
                     <p>
-                      Choose the keyboard keys sent by the directional pad and
-                      four action buttons. PlayStation face buttons follow the
-                      same physical positions.
+                      {gamepad
+                        ? "Send controller buttons, both sticks and triggers directly. Touch uses D-pad and A/B/X/Y. Requires " +
+                          (s.Platform === "windows"
+                            ? "ViGEmBus on the host."
+                            : "host access to /dev/uinput.") +
+                          " Other apps can see the virtual controller."
+                        : "Map controller and touch buttons to keyboard keys."}
+                    </p>
+                    <p>
+                      These keys apply when virtual gamepad is off. PlayStation
+                      face buttons follow the same physical positions.
                     </p>
                     <div className="maps">
                       {labels.map((l, i) => (
                         <label key={l}>
                           {l}
                           <select
+                            disabled={gamepad}
                             value={keys[i]}
                             onChange={(e) =>
                               map(
@@ -554,8 +874,18 @@ function Launcher({
               <>
                 <Shield24Regular />
                 <p>
-                  Mineute restricts input and the game process, but remote code
-                  execution is still possible. Only run trusted games. You
+                  Players can send game keys
+                  {nativeKeys ? " through foreground keyboard input" : ""}
+                  {gamepad ? ", system-wide controller input" : ""}
+                  {mouse ? ", clicks and scrolling" : ""}
+                  {manage && s.Platform === "windows"
+                    ? " and change the game window state"
+                    : ""}
+                  {mouse && syncCursor
+                    ? " and move your host cursor inside the foreground game"
+                    : ""}
+                  . Mineute restricts input and the game process, but remote
+                  code execution is still possible. Only run trusted games. You
                   accept this risk and agree Mineute is not liable for resulting
                   harm.
                 </p>
@@ -591,8 +921,10 @@ function Launcher({
                 ) : (
                   <>
                     <p>
-                      Enter the address displayed on your host PC. The player
-                      opens in your browser.
+                      Enter the address displayed on your host PC.{" "}
+                      {!supported && external
+                        ? "The player opens in your browser."
+                        : "Play directly in Mineute."}
                     </p>
                     <input
                       placeholder="192.168.1.20:9019"

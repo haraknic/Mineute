@@ -53,14 +53,16 @@ header {
   letter-spacing: -0.6px;
   margin: 3px 10px 35px;
 }
-header i {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #95eaff, #697bff);
-  color: #101d4a;
+.version {
+  display: block;
+  font-weight: 400;
+  margin-top: 3px;
+  line-height: 1.3;
+}
+@media (max-width: 900px) {
+  header span {
+    display: none;
+  }
 }
 footer {
   margin: auto 12px 0;
@@ -364,11 +366,28 @@ label select {
 .player section {
   color: var(--text);
 }
-.player img {
+.player video,
+.player canvas {
   position: absolute;
   width: 100%;
   height: 100%;
   object-fit: contain;
+  touch-action: none;
+  user-select: none;
+}
+.windowMenu {
+  position: absolute;
+  top: 38px;
+  left: 0;
+  display: grid;
+  gap: 3px;
+  background: #191b20;
+  padding: 6px;
+  border-radius: 7px;
+  z-index: 5;
+}
+.player small,
+.player strong {
   pointer-events: none;
 }
 .player strong {
@@ -397,8 +416,8 @@ label select {
   font-size: 12px;
 }
 .pad {
-  width: 9vmin;
-  height: 9vmin;
+  width: 10.5vmin;
+  height: 10.5vmin;
   top: auto;
   left: auto;
   padding: 0;

@@ -1,10 +1,10 @@
 # Mineute
 
-An experimental personal game streamer built with Go, Wails 2, React and Fluent UI. Host one windowed game at a time. Play in a browser on another device. The desktop launcher opens the player in the system browser.
+An experimental personal game streamer built with Go, Wails 2, React and Fluent UI. Host one windowed game at a time. Play directly in the desktop launcher or open the host address in a browser. Windows and Linux open a native Mineute player window with Go networking, input, graphics and audio. Install FFmpeg on the client for H.264 playback. JPEG works without it. macOS uses the built-in webview. Mobile devices use the browser.
 
 | Device | Hosting | Playing |
 | --- | --- | --- |
-| Windows x64 | FFmpeg with gdigrab and hwnd support | Browser or desktop launcher |
+| Windows x64 | FFmpeg with gfxcapture and hwnd support, or gdigrab fallback | Browser or desktop launcher |
 | Linux x64 | X11, Bubblewrap, xdotool and FFmpeg with x11grab | Browser or desktop launcher |
 | macOS Apple silicon | Disabled | Browser or desktop launcher |
 | iOS and Android | Disabled | Mobile browser with touch controls |
@@ -14,7 +14,7 @@ An experimental personal game streamer built with Go, Wails 2, React and Fluent 
 1. Install the desktop package on the host. Windows requires WebView2. On Linux install WebKitGTK 4.1 and GTK 3, make the AppImage executable and ensure Bubblewrap has permission to create namespaces. Use an unprivileged account.
 2. Install FFmpeg on the host and put it on PATH. For Linux, install xdotool and bubblewrap too. Restart Mineute after changing PATH.
 3. Pick **Add game** and select a trusted executable directly. Choose a simple windowed game with keyboard controls. Launchers, anti-cheat, exclusive fullscreen, raw input, games that spawn helpers, and games that require network or writable installation files may fail.
-4. Select **Start a Mineute**, choose Local, then set the eight unique control keys. Review the warning. Keep the game visible and unminimized. Stopping the session terminates the game, so save first.
+4. Select **Start a Mineute**, choose Local, then choose a per-IP playtime limit and configure Controls. Unlimited is the default. Time starts with the first frame, includes pauses, and carries across reconnects until the host stops this Mineute. Waiting in line is free. Devices sharing a public IP share the limit. Review the warning. Keep the game visible while playing. In the Windows player menu, Minimize pauses capture until Focus, Restore or Maximize. Stopping the session terminates the game, so save first.
 5. On the second device, open the displayed HTTP address for your router's subnet, including the port, or paste it into **Connect to a Mineute**. The first player gets control. Later players wait in order and take over the same game state when the current player leaves.
 
 **Only use Local on a trusted, isolated network.** Local HTTP has no encryption or password. Mineute checks private IPv4 subnets on all interfaces, including virtual and VPN adapters. This cannot prove devices share a physical router. Everyone with access can see and control the game. Never expose a local session through a proxy, tunnel or port forwarding.
@@ -29,17 +29,40 @@ The server sees the connecting address on the initial page request, before the b
 
 ## Controls and quality
 
-- Use the mapped keys, touchscreen, or a browser-recognized Xbox or PlayStation controller. The D-pad, left stick directions and four face buttons translate into key events. This is digital input only. Some browsers require HTTPS for gamepads. Press a controller button after connecting.
-- The overlay shows incoming frames per second, WebSocket round-trip time and the local address for LAN sessions only. Video is MJPEG over WebSocket up to 1280 pixels wide. Try 15 FPS over slower links. This alpha has no adaptive bitrate.
+- Under **Start a Mineute → Touch & controller**, turn on **Virtual gamepad** before starting for Xbox-style input with both sticks, analog triggers, shoulders, face buttons, D-pad, stick clicks, Start and Back. The first recognized Xbox or PlayStation controller supplies input. Touch maps to the D-pad and A/B/X/Y. The virtual controller is system-wide. Windows x64 requires an existing [ViGEmBus installation](https://docs.nefarius.at/projects/ViGEm/End-of-Life/) (retired driver). The installer includes only the client DLL and license. Linux requires access to /dev/uinput. Leave the switch off for keyboard mapping without a driver. Some browsers require HTTPS for controllers.
+- In the native window use F7 to minimize the game, F8 to focus, F9 to maximize, F10 to restore (Windows hosts), and F11 to toggle fullscreen. Close the player to disconnect. The host requests focus back from other apps during active play, except when Mineute has focus or the game was deliberately minimized. The OS can refuse. Remote Win, Ctrl and Alt keys are blocked.
+- Click, drag, scroll or tap inside the picture. The player also forwards letters, digits, arrows, Escape, Enter, Tab, Backspace and Space. Windows hosts support Focus, Minimize, Maximize and Restore in the Window menu. Keep the game in the foreground on the host. Windows sends foreground scan codes and Linux uses X11 key events. Shift is available for sprinting. Use Window → Focus or click the game on the host if a focus warning appears. Turn off Foreground keyboard input for window messages only. The host releases held keys after a focus change or disconnect. Games using raw input, relative mouse motion or rejecting synthetic messages may ignore it. Hosts can disable mouse or Windows window commands under Settings before starting.
+- CPU Motion JPEG is the default. For direct H.264 decoding, enable GPU encoding on the host and use the desktop client or a browser with WebCodecs in a secure context. Plain LAN HTTP can fall back to JPEG. Chrome, Edge and system webviews vary by device. Refresh both ends after upgrading.
+- Windows Graphics Capture targets the selected HWND. For compatible NVENC and AMF encoders, the host first tries D3D11 scaling and hardware encoding without downloading the captured surface. If that fails, Mineute retries with conversion in system memory and hardware encoding, then CPU encoding. Older FFmpeg builds can fall back to GDI. Turn off Windows Graphics Capture if needed. On Linux, X11 capture can feed Quick Sync, NVENC, AMF or VA-API through system memory.
+- Video starts over WebSocket and switches to an unordered WebRTC data channel over UDP when direct connectivity succeeds. No STUN or TURN servers are configured. On connection failure or sustained loss of displayed frames, playback continues on the reliable connection. Input, audio and authentication stay on WebSocket. WebRTC can expose network interface addresses to the peer.
+- The overlay reports displayed frame submissions per second, control round-trip time, capture path, encoder and transport. Adaptive bitrate uses delivery feedback to adjust the transmitted video budget by skipping independent frames. GPU bitrate controls the initial encoder target. No platform guarantees 120 FPS. Try a 960 px maximum width and 60 FPS before raising the ceiling to 90 or 120 FPS.
 - Audio defaults to off. Enter an exact DirectShow loopback device name or PulseAudio monitor source under Settings. A wrong device can result in silence or share unintended audio. Stereo PCM uses about 1.54 Mbps in addition to video.
-- Game selection is manual. There is no Steam scan, mouse forwarding, native virtual controller, native mobile package or automatic game artwork yet.
+- Game selection is manual. There is no Steam scan, native mobile package or automatic game artwork yet.
+
+### Audio and cursor troubleshooting
+
+For VB-CABLE, route the game to CABLE Input and set Mineute's capture device to `CABLE Output (VB-Audio Virtual Cable)`. Start with the 100 ms buffer. Try 160 ms for intermittent gaps or 60 ms for less delay on a steady connection. Restart the hosting session after changing settings. If the overlay reports a capture failure, check the device name and that FFmpeg can open it.
+
+If clicks work but the game ignores movement, enable **Sync host cursor** under Settings on Windows. This lets the player move your physical cursor only over the foreground game window. Leave it off if you need independent control of the host cursor. It does not emulate raw mouse input.
+
+## Desktop updates
+
+The title bar, sidebar and Settings show your installed version. Settings remembers the release stream, initially matching your installed build. Stable follows final releases. Beta includes release candidates and stable builds. Alpha also includes alpha builds. Switching streams never downgrades your installation.
+
+At startup the desktop app checks the latest 100 GitHub releases, downloads the newest compatible upgrade to your user cache and verifies the size and SHA-256 digest from the release metadata. Choose **Restart now** or **Later**. After deferring, use Settings to apply it. Hosting must be stopped before restarting. The updater trusts this GitHub repository and its release metadata. Packages do not have an independent publisher signature.
+
+Windows requires an installed copy and may ask for administrator approval. Linux requires a writable AppImage location. macOS requires a writable folder containing Mineute.app. Older builds without the updater need a manual installation first.
+
+## Measuring latency
+
+The 13–53 ms target is input-to-display time. The overlay measures network round trip, which excludes game rendering, capture, encoding, decoding and display refresh. To measure the full path, film a button and the receiving screen together at high speed, then count the frames from the press to the first visible response. Compare multiple runs including spikes, using the same game, hardware and resolution. For transport comparisons, toggle WebRTC in Settings before starting each session.
 
 ## Security limits
 
-Treat every game and every client as trusted. Mineute sends a limited set of keys to a game window, with no remote shell or arbitrary executable selection. Windows uses a single-process Job Object with UI restrictions. Linux uses Bubblewrap with read-only host files, a private temporary directory and network namespace. **These are partial safeguards.** Windows games still run as your user. Linux games can read host files and access X11 and devices. Game consoles, file dialogs and game vulnerabilities could still enable code execution or leak data. Use a dedicated account or disposable machine with no sensitive data. This alpha has not undergone a security audit.
+Treat every game and every client as trusted. Mineute checks the selected window before sending a limited set of keys, pointer events and window commands. Foreground keyboard input uses system-level events and can interact with local input or race a focus change. Disable it when other people are using the host. Sessions run with no remote shell or arbitrary executable selection. Windows uses a single-process Job Object with UI restrictions. Linux uses Bubblewrap with read-only host files, a private temporary directory and network namespace. **These are partial safeguards.** Windows games still run as your user. Linux games can read host files and access X11 and devices. Game consoles, file dialogs and game vulnerabilities could still enable code execution or leak data. Use a dedicated account or disposable machine with no sensitive data. This alpha has not undergone a security audit.
 
 ## Development and releases
 
-Install Go as specified in go.mod, Node 24, Wails 2.17.4 and the platform build dependencies. Use `wails dev` or `wails build`. For Linux add `-tags webkit2_41`. For the Windows installer install NSIS and use `wails build -nsis`.
+Set `VERSION` for development builds. Tagged Actions builds embed the tag automatically. Install Go as specified in go.mod, Node 24, Wails 2.17.4 and the platform build dependencies. Use `wails dev` or `wails build`. Linux builds also require ALSA, X11, Xrandr, Xcursor, Xinerama, Xi, OpenGL and Xxf86vm development packages. For Linux add `-tags webkit2_41`. For the Windows installer install NSIS and use `wails build -nsis`.
 
 Work on feature branches and open a pull request against main. GitHub Actions runs race-enabled Go tests and vet on three operating systems. Linux also tests the FFmpeg stream and input cleanup. Packages builds unsigned desktop artifacts for review. After green checks and merge, push an annotated SemVer tag such as `v0.1.0-alpha.1` on the merged commit. Actions rebuilds and publishes the three desktop downloads, marking prerelease tags accordingly.

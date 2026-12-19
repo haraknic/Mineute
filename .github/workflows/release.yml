@@ -15,6 +15,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: printf '%s\n' "$GITHUB_REF_NAME" > VERSION
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -24,17 +27,26 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev xvfb xauth libasound2-dev libx11-dev libxrandr-dev libxcursor-dev libxinerama-dev libxi-dev libgl1-mesa-dev libxxf86vm-dev
       - run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.4
       - run: npm ci
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
+      - if: runner.os == 'Linux'
+        working-directory: frontend
+        run: |
+          sudo apt-get install -y ffmpeg
+          node player.test.mjs
+          cd ..
+          MINEUTE_LIVE=1 xvfb-run -a go test -tags webkit2_41 -run "^Test(BuiltPlayer|NativeWindow)$" -timeout 100s .
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
           if (!(Test-Path 'C:\Program Files (x86)\NSIS\makensis.exe')) { choco install nsis -y }
           $env:Path += ';C:\Program Files (x86)\NSIS'
+          Invoke-WebRequest 'https://raw.githubusercontent.com/nefarius/ViGEm.NET/2197a9a6200a1cc4cbefc19e4ef6c9bbb63ff567/ViGEmClient/costura64/ViGEmClient.dll' -OutFile build/windows/ViGEmClient.dll
+          if ((Get-FileHash build/windows/ViGEmClient.dll).Hash -ne '5FD323A2DDB39E2966D55EB595B782BA1A5E71B01DB07B3A780D9B242FE6DACE') { throw 'Unexpected gamepad library' }
           wails build -s -nsis
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           New-Item -ItemType Directory packages
@@ -46,7 +58,7 @@ jobs:
           ditto -c -k --keepParent build/bin/Mineute.app packages/Mineute-macOS.zip
       - if: runner.os == 'Linux'
         run: |
-          wails build -s -tags webkit2_41
+          xvfb-run -a wails build -s -tags webkit2_41
           mkdir AppDir packages
           cp build/bin/Mineute AppDir/AppRun
           cp build/appicon.png AppDir/mineute.png
@@ -76,5 +88,9 @@ jobs:
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
           flags=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          if gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" packages/* -R "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --draft=false
+            exit 0
+          fi
           gh release create "$GITHUB_REF_NAME" packages/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${flags[@]}"
-
