@@ -11,8 +11,10 @@ import (
 	"unsafe"
 )
 
-func quiet(c *exec.Cmd)           { c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
-func audioArgs(d string) []string { return []string{"-f", "dshow", "-i", "audio=" + d} }
+func quiet(c *exec.Cmd) { c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
+func audioArgs(d string) []string {
+	return []string{"-f", "dshow", "-audio_buffer_size", "40", "-i", "audio=" + d}
+}
 func launch(ctx context.Context, path string) (*gameProcess, error) {
 	job, e := windows.CreateJobObject(nil, nil)
 	if e != nil {
@@ -117,6 +119,20 @@ func windowControls(processID uint32) *gameProcess {
 			}
 			xy := [2]int32{int32(p.X * float64(r[2]-1)), int32(p.Y * float64(r[3]-1))}
 			packed := func() uintptr { return uintptr(uint16(xy[0])) | uintptr(uint16(xy[1]))<<16 }
+			// Foreground-only cursor sync supports games which poll GetCursorPos.
+			if p.syncCursor {
+				point := xy
+				fg, _, _ := u.NewProc("GetForegroundWindow").Call()
+				if fg == h {
+					if ok, _, _ := screen.Call(h, uintptr(unsafe.Pointer(&point[0]))); ok != 0 {
+						packedPoint := uintptr(uint32(point[0])) | uintptr(uint32(point[1]))<<32
+						hit, _, _ := u.NewProc("WindowFromPoint").Call(packedPoint)
+						if hit == h {
+							u.NewProc("SetCursorPos").Call(uintptr(point[0]), uintptr(point[1]))
+						}
+					}
+				}
+			}
 			flags := uintptr(p.Buttons&3 | (p.Buttons&4)<<2)
 			post.Call(h, 0x200, flags, packed())
 			for i, m := range []uintptr{0x201, 0x204, 0x207} {

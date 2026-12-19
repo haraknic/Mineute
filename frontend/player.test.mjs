@@ -19,6 +19,18 @@ const server = await preview({
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
   const page = await browser.newPage({ viewport: { width: 800, height: 800 } });
+  await page.addInitScript(() => {
+    window.audioStarts = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (when, ...rest) {
+      window.audioStarts.push({
+        when,
+        now: this.context.currentTime,
+        rate: this.playbackRate.value,
+      });
+      return start.call(this, when, ...rest);
+    };
+  });
   const input = [],
     errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -40,6 +52,7 @@ try {
   socket.send(
     JSON.stringify({
       position: 0,
+      audioBuffer: 100,
       keys: ["W", "A", "S", "D", "Space", "Q", "E", "R"],
       windows: true,
       mouse: true,
@@ -67,6 +80,34 @@ try {
     ]),
   );
   await until(() => input.includes("ack"));
+  for (let n = 0; n < 8; n++) socket.send(Buffer.alloc(3841));
+  await page.waitForFunction(() => window.audioStarts.length === 8, null, {
+    timeout: 5000,
+  });
+  const scheduled = await page.evaluate(() => window.audioStarts);
+  assert.ok(scheduled[0].when - scheduled[0].now > 0.08);
+  for (let i = 1; i < scheduled.length; i++)
+    assert.ok(
+      Math.abs(
+        scheduled[i].when -
+          scheduled[i - 1].when -
+          0.02 / scheduled[i - 1].rate,
+      ) < 0.0001,
+    );
+  await page.locator("canvas").evaluate((el) => {
+    for (let x = 220; x <= 600; x += 10)
+      el.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          clientX: x,
+          clientY: 400,
+          buttons: 0,
+        }),
+      );
+  });
+  await until(() =>
+    input.some((m) => m.startsWith("{") && JSON.parse(m).Mouse?.X === 0.75),
+  );
   await page.mouse.click(400, 100); // letterbox
   await page.mouse.click(400, 400);
   await page.keyboard.press("Escape");
@@ -130,6 +171,48 @@ try {
   );
   assert.ok(!input.includes("cpu"));
   assert.deepEqual(errors, []);
+  const desktop = await browser.newPage();
+  await desktop.addInitScript(() => {
+    window.calls = [];
+    window.go = {
+      main: {
+        App: {
+          Status: async () => ({
+            Platform: "windows",
+            Version: "v0.3.0-alpha.1",
+            Address: "",
+          }),
+          CheckUpdates: async (channel) => {
+            window.calls.push(channel);
+            return channel === "alpha" ? "v0.3.0-alpha.2" : "";
+          },
+          ApplyUpdate: async (version) => {
+            window.calls.push(version);
+          },
+        },
+      },
+    };
+  });
+  await desktop.goto("http://127.0.0.1:4173");
+  await desktop
+    .getByText("Restart Mineute to Apply Update v0.3.0-alpha.2?")
+    .waitFor({ timeout: 5000 });
+  await desktop.getByRole("button", { name: "Later" }).click();
+  await desktop.getByRole("button", { name: "Settings" }).click();
+  await desktop.getByLabel("Release stream").selectOption("stable");
+  await desktop
+    .getByText("Up to date on this stream.")
+    .waitFor({ timeout: 5000 });
+  assert.deepEqual(await desktop.evaluate(() => window.calls), [
+    "alpha",
+    "stable",
+  ]);
+  await desktop.getByLabel("Release stream").selectOption("alpha");
+  await desktop.getByText("Restart now").click();
+  assert.equal(
+    await desktop.evaluate(() => window.calls.at(-1)),
+    "v0.3.0-alpha.2",
+  );
 } finally {
   await browser.close();
   server.httpServer.close();

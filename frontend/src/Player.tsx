@@ -1,3 +1,4 @@
+import { soundQueue } from "./sound";
 import { playback } from "./video";
 import { gamePointer } from "./pointer";
 import { useState, useRef, useEffect } from "react";
@@ -23,6 +24,7 @@ export default function Player() {
   const [encoder, setEncoder] = useState(""),
     [windows, setWindows] = useState(false),
     [mouse, setMouse] = useState(false);
+  const [audioFailed, setAudioFailed] = useState(false);
   const [menu, setMenu] = useState(false);
   function send(event: object) {
     const c = ws.current;
@@ -42,7 +44,9 @@ export default function Player() {
     c.binaryType = "arraybuffer";
     const ac = new AudioContext();
     ac.resume();
-    let next = 0,
+    setAudioFailed(false);
+    const audio = soundQueue(ac);
+    let delay = 100,
       count = 0,
       ping = 0,
       last = 0,
@@ -157,6 +161,10 @@ export default function Player() {
           latency(Math.round(performance.now() - ping));
           return;
         }
+        if (data.audioFailed) {
+          setAudioFailed(true);
+          return;
+        }
         if (data.encoder) {
           setEncoder(
             data.encoder === "mjpeg"
@@ -165,6 +173,7 @@ export default function Player() {
           );
           return;
         }
+        delay = data.audioBuffer || 100;
         setWindows(data.windows);
         setMouse(data.mouse);
         mapping = data.keys;
@@ -175,19 +184,7 @@ export default function Player() {
             : "Waiting for the game window…",
         );
       } else if (new Uint8Array(e.data)[0] === 0) {
-        const samples = new Int16Array(e.data.slice(1)),
-          buf = ac.createBuffer(2, samples.length / 2, 48000);
-        for (let j = 0; j < 2; j++) {
-          const d = buf.getChannelData(j);
-          for (let i = 0; i < d.length; i++) d[i] = samples[2 * i + j] / 32768;
-        }
-        const src = ac.createBufferSource();
-        src.buffer = buf;
-        src.connect(ac.destination);
-        if (next > ac.currentTime + 0.08) return;
-        next = Math.max(next, ac.currentTime);
-        src.start(next);
-        next += buf.duration;
+        audio(e.data, delay);
       } else if (view.current && movie.current) {
         player ??= playback(c, view.current, movie.current, () => {
           message("");
@@ -250,6 +247,7 @@ export default function Player() {
           <small>
             {fps} FPS · {remote ? "" : location.host + " · "}
             {ms} ms · {encoder}
+            {audioFailed ? " · Audio capture failed" : ""}
           </small>
           <div className="exit">
             {windows && !msg && (

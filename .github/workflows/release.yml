@@ -15,6 +15,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: printf '%s\n' "$GITHUB_REF_NAME" > VERSION
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod

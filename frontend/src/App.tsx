@@ -21,6 +21,7 @@ import Player, { labels } from "./Player";
 import "./App.css";
 
 type Status = {
+  Version: string;
   Platform: string;
   Address: string;
   Error: string;
@@ -136,6 +137,7 @@ function Launcher({
     [global, remote] = useState(false),
     [error, fail] = useState("");
   const [s, status] = useState<Status>({
+    Version: "",
     Platform: "",
     Address: "",
     Error: "",
@@ -154,6 +156,8 @@ function Launcher({
     [mouse, setMouse] = saved("mouse", true),
     [manage, setManage] = saved("manage", true),
     [fps, setFPS] = saved("fps", 30),
+    [audioBuffer, setAudioBuffer] = saved("audioBuffer", 100),
+    [syncCursor, setSyncCursor] = saved("syncCursor", false),
     [audio, setAudio] = saved("audio", "");
   const [keys, map] = saved("keys", [
     "W",
@@ -169,6 +173,64 @@ function Launcher({
     [domain, host] = saved("host", ""),
     [address, connect] = useState("");
   const supported = ["windows", "linux"].includes(s.Platform);
+  const [channel, setChannel] = saved("channel", "");
+  const stream =
+    channel ||
+    (s.Version.includes("-alpha")
+      ? "alpha"
+      : s.Version.includes("-")
+        ? "beta"
+        : "stable");
+  const [check, recheck] = useState(0),
+    [checking, busy] = useState(false),
+    [ready, stage] = useState(""),
+    [updateNote, note] = useState(""),
+    [ask, prompt] = useState(false),
+    [installing, apply] = useState(false);
+  useEffect(() => {
+    if (!s.Version) return;
+    let stopped = false;
+    busy(true);
+    stage("");
+    prompt(false);
+    note("Checking GitHub and downloading any newer release…");
+    const timer = setTimeout(
+      () =>
+        api
+          .CheckUpdates(stream)
+          .then((tag: string) => {
+            if (stopped) return;
+            stage(tag);
+            prompt(!!tag);
+            note(
+              tag
+                ? "Downloaded and verified " + tag
+                : "Up to date on this stream.",
+            );
+          })
+          .catch((e: unknown) => {
+            if (!stopped) note("Update check failed. " + String(e));
+          })
+          .finally(() => {
+            if (!stopped) busy(false);
+          }),
+      100,
+    );
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [s.Version, stream, check]);
+  async function install() {
+    apply(true);
+    try {
+      await api.ApplyUpdate(ready);
+    } catch (e) {
+      apply(false);
+      prompt(false);
+      note(String(e));
+    }
+  }
   const refresh = () => api.Status().then(status);
   useEffect(() => {
     refresh();
@@ -208,7 +270,9 @@ function Launcher({
         DisableMouse: !mouse,
         DisableWindow: !manage,
         Keys: keys,
-        Audio: audio,
+        Audio: audio.trim(),
+        AudioBuffer: audioBuffer,
+        SyncCursor: mouse && syncCursor,
       });
       dialog("");
       refresh();
@@ -275,10 +339,10 @@ function Launcher({
     <div className="layout">
       <aside>
         <header>
-          <i>
-            <Games24Regular />
-          </i>
-          Mineute
+          <img src="/mineute.svg" width={36} height={36} alt="" />
+          <span>
+            Mineute<small className="version">{s.Version}</small>
+          </span>
         </header>
         {pages.map((p, i) => (
           <button
@@ -389,6 +453,42 @@ function Launcher({
         {page === 2 && <Stats s={s} />}
         {page === 3 && (
           <>
+            <h2>Updates</h2>
+            <section>
+              <div className="row">
+                <b>Mineute {s.Version}</b>
+                <Button
+                  disabled={checking || installing}
+                  onClick={() => (ready ? prompt(true) : recheck(check + 1))}
+                >
+                  {checking
+                    ? "Checking…"
+                    : ready
+                      ? "Restart to update"
+                      : "Check for updates"}
+                </Button>
+              </div>
+              <label>
+                Release stream
+                <select
+                  value={stream}
+                  disabled={installing || checking}
+                  onChange={(e) => {
+                    stage("");
+                    setChannel(e.target.value);
+                  }}
+                >
+                  <option value="stable">Stable</option>
+                  <option value="beta">Beta + stable</option>
+                  <option value="alpha">Alpha + beta + stable</option>
+                </select>
+              </label>
+              <p role="status">{updateNote}</p>
+              <p>
+                Mineute checks at startup. Newer versions download
+                automatically. You choose when to restart.
+              </p>
+            </section>
             <h2>Appearance</h2>
             <section className="row">
               Light theme
@@ -446,9 +546,24 @@ function Launcher({
                 </select>
               </label>
               <label>
-                Mouse and touch clicks
+                Mouse movement and clicks
                 <Switch checked={mouse} onChange={() => setMouse(!mouse)} />
               </label>
+              {s.Platform === "windows" && mouse && (
+                <>
+                  <label>
+                    Sync host cursor
+                    <Switch
+                      checked={syncCursor}
+                      onChange={() => setSyncCursor(!syncCursor)}
+                    />
+                  </label>
+                  <p>
+                    Enable for games that read the physical cursor. Players can
+                    move your cursor inside the foreground game window.
+                  </p>
+                </>
+              )}
               {s.Platform === "windows" && (
                 <label>
                   Game window controls
@@ -477,6 +592,17 @@ function Launcher({
                 />
               </label>
               <label>
+                Audio buffer
+                <select
+                  value={audioBuffer}
+                  onChange={(e) => setAudioBuffer(+e.target.value)}
+                >
+                  <option value={60}>60 ms · Low latency</option>
+                  <option value={100}>100 ms · Balanced</option>
+                  <option value={160}>160 ms · Smoother</option>
+                </select>
+              </label>
+              <label>
                 Audio capture device
                 <input
                   placeholder="Silent by default"
@@ -485,13 +611,38 @@ function Launcher({
                 />
               </label>
               <p>
-                Use a DirectShow loopback device on Windows or a PulseAudio
-                monitor on Linux. This can share all system audio.
+                If sound cuts out, try the 160 ms buffer. Use a DirectShow
+                loopback device on Windows or a PulseAudio monitor on Linux.
+                This can share all system audio.
               </p>
             </section>
           </>
         )}
       </main>
+      {ready && ask && !modal && (
+        <div className="shade">
+          <section role="dialog" aria-modal="true">
+            <h2>Restart Mineute to Apply Update {ready}?</h2>
+            <p>
+              {s.Address
+                ? "Stop hosting before restarting."
+                : "The update is downloaded and verified. Mineute will close and reopen."}
+            </p>
+            <div className="actions">
+              <Button
+                appearance="primary"
+                disabled={!!s.Address || installing}
+                onClick={install}
+              >
+                {installing ? "Restarting…" : "Restart now"}
+              </Button>
+              <Button disabled={installing} onClick={() => prompt(false)}>
+                Later
+              </Button>
+            </div>
+          </section>
+        </div>
+      )}
       {modal && (
         <div className="shade">
           <section role="dialog" aria-modal="true">
@@ -632,6 +783,9 @@ function Launcher({
                   {mouse ? ", clicks and scrolling" : ""}
                   {manage && s.Platform === "windows"
                     ? " and change the game window state"
+                    : ""}
+                  {mouse && syncCursor
+                    ? " and move your host cursor inside the foreground game"
                     : ""}
                   . Mineute restricts input and the game process, but remote
                   code execution is still possible. Only run trusted games. You

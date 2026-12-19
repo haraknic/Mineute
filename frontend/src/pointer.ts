@@ -4,8 +4,14 @@ export function gamePointer(send: (payload: object) => void) {
   let held = 0,
     x = 0,
     y = 0,
-    last = 0;
+    pending = 0;
+  function flush() {
+    pending = 0;
+    send({ Mouse: { X: x, Y: y, Buttons: held, Wheel: 0 } });
+  }
   function release() {
+    cancelAnimationFrame(pending);
+    pending = 0;
     if (held) send({ Mouse: { X: x, Y: y, Buttons: 0 } });
     held = 0;
   }
@@ -20,18 +26,18 @@ export function gamePointer(send: (payload: object) => void) {
     const ny = (e.clientY - rect.top - rect.height / 2) / (h * scale) + 0.5;
     if (!held && (nx < 0 || nx > 1 || ny < 0 || ny > 1)) return;
     const buttons = e.buttons & 7;
-    if (
-      e.type === "pointermove" &&
-      buttons === held &&
-      performance.now() - last < 12
-    )
-      return;
+
     if (e.type === "pointerdown" && "pointerId" in e)
       el.setPointerCapture(e.pointerId);
     x = Math.min(1, Math.max(0, nx));
     y = Math.min(1, Math.max(0, ny));
+    if (e.type === "pointermove" && buttons === held) {
+      if (!pending) pending = requestAnimationFrame(flush);
+      return;
+    }
+    cancelAnimationFrame(pending);
+    pending = 0;
     held = buttons;
-    last = performance.now();
     send({
       Mouse: {
         X: x,

@@ -53,14 +53,16 @@ header {
   letter-spacing: -0.6px;
   margin: 3px 10px 35px;
 }
-header i {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #95eaff, #697bff);
-  color: #101d4a;
+.version {
+  display: block;
+  font-weight: 400;
+  margin-top: 3px;
+  line-height: 1.3;
+}
+@media (max-width: 900px) {
+  header span {
+    display: none;
+  }
 }
 footer {
   margin: auto 12px 0;

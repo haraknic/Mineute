@@ -196,7 +196,7 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 			a.mu.Unlock()
 			if i != pos {
 				pos = i
-				if c.WriteJSON(map[string]any{"position": pos, "keys": s.Keys, "windows": game.manage != nil && !s.DisableWindow, "mouse": game.mouse != nil && !s.DisableMouse}) != nil {
+				if c.WriteJSON(map[string]any{"audioBuffer": s.AudioBuffer, "position": pos, "keys": s.Keys, "windows": game.manage != nil && !s.DisableWindow, "mouse": game.mouse != nil && !s.DisableMouse}) != nil {
 					return
 				}
 			}
@@ -209,7 +209,7 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 			}
 			startCapture()
 			if s.Audio != "" {
-				sound = make(chan []byte, 5)
+				sound = make(chan []byte, 12)
 				go audio(ctx, s.Audio, sound)
 			}
 		case frame, ok := <-frames:
@@ -251,7 +251,14 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 			if c.WriteMessage(websocket.BinaryMessage, data) != nil {
 				return
 			}
-		case pcm := <-sound:
+		case pcm, ok := <-sound:
+			if !ok {
+				sound = nil
+				if c.WriteJSON(map[string]bool{"audioFailed": true}) != nil {
+					return
+				}
+				continue
+			}
 			if c.WriteMessage(websocket.BinaryMessage, pcm) != nil {
 				return
 			}
@@ -265,21 +272,35 @@ func splitJPEG(b []byte, atEOF bool) (int, []byte, error) {
 	return 0, nil, nil
 }
 func audio(ctx context.Context, device string, out chan []byte) {
-	cmd := exec.CommandContext(ctx, "ffmpeg", append(audioArgs(device), "-ac", "2", "-ar", "48000", "-f", "s16le", "pipe:1")...)
+	defer close(out)
+	args := audioArgs(device)
+	if captureAudio(ctx, args, out) || ctx.Err() != nil {
+		return
+	}
+	// Some DirectShow drivers reject a custom buffer duration.
+	if len(args) > 4 && args[2] == "-audio_buffer_size" {
+		captureAudio(ctx, append(args[:2:2], args[4:]...), out)
+	}
+}
+func captureAudio(ctx context.Context, args []string, out chan []byte) bool {
+	cmd := exec.CommandContext(ctx, "ffmpeg", append(args, "-ac", "2", "-ar", "48000", "-flush_packets", "1", "-f", "s16le", "pipe:1")...)
 	quiet(cmd)
 	p, e := cmd.StdoutPipe()
 	if e != nil || cmd.Start() != nil {
-		return
+		return false
 	}
 	defer cmd.Wait()
+	started := false
 	for {
 		b := make([]byte, 3841)
 		if _, e := io.ReadFull(p, b[1:]); e != nil {
-			return
+			return started
 		}
+		started = true
 		select {
 		case out <- b:
-		default:
+		case <-ctx.Done():
+			return true
 		}
 	}
 }

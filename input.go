@@ -8,6 +8,7 @@ import (
 
 // Coordinates are fractions of the image, never screen coordinates.
 type pointer struct {
+	syncCursor     bool
 	X, Y           float64
 	Buttons, Wheel int
 }
@@ -63,6 +64,7 @@ func (c *controls) release() {
 	}
 	if c.mouse.Buttons != 0 {
 		p := c.mouse
+		p.syncCursor = false
 		p.Buttons = 0
 		p.Wheel = 0
 		c.game.mouse(c.window, c.mouse, p)
@@ -95,6 +97,7 @@ func (c *controls) receive(b []byte) bool {
 	switch {
 	case e.Mouse != nil:
 		if !c.cfg.DisableMouse && c.game.mouse != nil {
+			e.Mouse.syncCursor = c.cfg.SyncCursor && !c.minimized
 			c.game.mouse(c.window, c.mouse, *e.Mouse)
 			c.mouse = *e.Mouse
 		}

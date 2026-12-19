@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"embed"
+	"os/exec"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -12,13 +13,15 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+var restart *exec.Cmd
+
 func main() {
 	// Create an instance of the app structure
 	app := NewApp()
 
 	// Create application with options
 	err := wails.Run(&options.App{
-		Title:              "Mineute",
+		Title:              "Mineute " + version,
 		SingleInstanceLock: &options.SingleInstanceLock{UniqueId: "9f43fa76-b7c1-4a40-b95d-2a747dca5d9d", OnSecondInstanceLaunch: func(options.SecondInstanceData) {}},
 		Width:              1220,
 		Height:             800,
@@ -33,6 +36,9 @@ func main() {
 		},
 	})
 
+	if restart != nil {
+		err = restart.Start()
+	}
 	if err != nil {
 		println("Error:", err.Error())
 	}

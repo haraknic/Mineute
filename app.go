@@ -27,16 +27,19 @@ type Stats struct {
 }
 type State struct {
 	Stats
-	Platform, Address, Error string
+	Platform, Address, Error, Version string
 }
 type App struct {
-	ctx   context.Context
-	mu    sync.Mutex
-	state State
-	file  string
-	live  *session
+	updates updater
+	ctx     context.Context
+	mu      sync.Mutex
+	state   State
+	file    string
+	live    *session
 }
 type Config struct {
+	AudioBuffer                        int
+	SyncCursor                         bool
 	Path, Password, Domain, Audio      string
 	Port, FPS, Width, Quality, Bitrate int
 	GPU, DisableMouse, DisableWindow   bool
@@ -61,6 +64,7 @@ func NewApp() *App {
 		b, _ := os.ReadFile(a.file)
 		json.Unmarshal(b, &a.state.Stats)
 	}
+	a.state.Version = version
 	a.state.Platform = runtime.GOOS
 	if a.state.Blocked == nil {
 		a.state.Blocked = map[string]bool{}
@@ -136,6 +140,12 @@ func localNets() []*net.IPNet {
 func (a *App) Start(c Config) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.updates.applying {
+		return errors.New("Restarting for an update")
+	}
+	if c.AudioBuffer != 60 && c.AudioBuffer != 160 {
+		c.AudioBuffer = 100
+	}
 	if a.live != nil {
 		return errors.New("Stop the current Mineute first")
 	}
