@@ -2,12 +2,16 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"golang.org/x/mod/semver"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -59,5 +63,54 @@ func TestIntegrityAndSessionGuard(t *testing.T) {
 	}
 	if app.ApplyUpdate(s.tag) == nil || app.updates.applying {
 		t.Fatal("did not recheck staged file")
+	}
+}
+
+type releaseServer func(*http.Request) (*http.Response, error)
+
+func (f releaseServer) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestDownloadAndReuse(t *testing.T) {
+	cache := t.TempDir()
+	for _, key := range []string{"HOME", "LocalAppData", "XDG_CACHE_HOME"} {
+		t.Setenv(key, cache)
+	}
+	pkg := assetName(runtime.GOOS, runtime.GOARCH)
+	if pkg == "" {
+		t.Skip("unsupported release platform")
+	}
+	old := http.DefaultTransport
+	defer func() { http.DefaultTransport = old }()
+	const data = "test asset"
+	tag := "v9999.0.0-beta.2"
+	downloads := 0
+	http.DefaultTransport = releaseServer(func(r *http.Request) (*http.Response, error) {
+		var body string
+		switch r.URL.String() {
+		case "https://api.github.com/repos/haraknic/Mineute/releases?per_page=100":
+			body = fmt.Sprintf(`[{"tag_name":"%s","prerelease":true,"assets":[{"name":"%s","size":%d,"digest":"sha256:%x"}]}]`, tag, pkg, len(data), sha256.Sum256([]byte(data)))
+		case "https://github.com/haraknic/Mineute/releases/download/" + tag + "/" + pkg:
+			downloads++
+			body = data
+		default:
+			t.Fatalf("unexpected URL %v", r.URL)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})
+	a := App{ctx: context.Background()}
+	for _, stream := range []string{"alpha", "beta"} {
+		got, err := a.CheckUpdates(stream)
+		if err != nil || got != tag {
+			t.Fatalf("got %s %v", got, err)
+		}
+		if err = a.updates.pending.verify(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if downloads != 1 {
+		t.Fatalf("%d downloads", downloads)
+	}
+	if got, e := a.CheckUpdates("stable"); got != "" || e != nil || a.updates.pending != nil {
+		t.Fatal("stale stream choice")
 	}
 }

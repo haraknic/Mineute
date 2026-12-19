@@ -8,10 +8,14 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/linux"
 )
 
 //go:embed all:frontend/dist
 var assets embed.FS
+
+//go:embed build/appicon.png
+var appIcon []byte
 
 var restart *exec.Cmd
 
@@ -23,6 +27,7 @@ func main() {
 	err := wails.Run(&options.App{
 		Title:              "Mineute " + version,
 		SingleInstanceLock: &options.SingleInstanceLock{UniqueId: "9f43fa76-b7c1-4a40-b95d-2a747dca5d9d", OnSecondInstanceLaunch: func(options.SecondInstanceData) {}},
+		Linux:              &linux.Options{Icon: appIcon, ProgramName: "Mineute", WebviewGpuPolicy: linux.WebviewGpuPolicyNever},
 		Width:              1220,
 		Height:             800,
 		AssetServer: &assetserver.Options{

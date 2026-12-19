@@ -189,6 +189,7 @@ function Launcher({
     [installing, apply] = useState(false);
   useEffect(() => {
     if (!s.Version) return;
+    if (!channel) setChannel(stream);
     let stopped = false;
     busy(true);
     stage("");
@@ -229,6 +230,7 @@ function Launcher({
       apply(false);
       prompt(false);
       note(String(e));
+      go(3);
     }
   }
   const refresh = () => api.Status().then(status);

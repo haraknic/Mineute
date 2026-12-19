@@ -36,12 +36,26 @@ The server sees the connecting address on the initial page request, before the b
 - Audio defaults to off. Enter an exact DirectShow loopback device name or PulseAudio monitor source under Settings. A wrong device can result in silence or share unintended audio. Stereo PCM uses about 1.54 Mbps in addition to video.
 - Game selection is manual. There is no Steam scan, native virtual controller, native mobile package or automatic game artwork yet.
 
+### Audio and cursor troubleshooting
+
+For VB-CABLE, route the game to CABLE Input and set Mineute's capture device to `CABLE Output (VB-Audio Virtual Cable)`. Start with the 100 ms buffer. Try 160 ms for intermittent gaps or 60 ms for less delay on a steady connection. Restart the hosting session after changing settings. If the overlay reports a capture failure, check the device name and that FFmpeg can open it.
+
+If clicks work but the game ignores movement, enable **Sync host cursor** under Settings on Windows. This lets the player move your physical cursor only over the foreground game window. Leave it off if you need independent control of the host cursor. It does not emulate raw mouse input.
+
+## Desktop updates
+
+The title bar, sidebar and Settings show your installed version. Settings remembers the release stream, initially matching your installed build. Stable follows final releases. Beta includes release candidates and stable builds. Alpha also includes alpha builds. Switching streams never downgrades your installation.
+
+At startup the desktop app checks the latest 100 GitHub releases, downloads the newest compatible upgrade to your user cache and verifies the size and SHA-256 digest from the release metadata. Choose **Restart now** or **Later**. After deferring, use Settings to apply it. Hosting must be stopped before restarting. The updater trusts this GitHub repository and its release metadata. Packages do not have an independent publisher signature.
+
+Windows requires an installed copy and may ask for administrator approval. Linux requires a writable AppImage location. macOS requires a writable folder containing Mineute.app. Older builds without the updater need a manual installation first.
+
 ## Security limits
 
 Treat every game and every client as trusted. Mineute sends a limited set of keys, pointer events and window commands to a game window, with no remote shell or arbitrary executable selection. Windows uses a single-process Job Object with UI restrictions. Linux uses Bubblewrap with read-only host files, a private temporary directory and network namespace. **These are partial safeguards.** Windows games still run as your user. Linux games can read host files and access X11 and devices. Game consoles, file dialogs and game vulnerabilities could still enable code execution or leak data. Use a dedicated account or disposable machine with no sensitive data. This alpha has not undergone a security audit.
 
 ## Development and releases
 
-Install Go as specified in go.mod, Node 24, Wails 2.17.4 and the platform build dependencies. Use `wails dev` or `wails build`. For Linux add `-tags webkit2_41`. For the Windows installer install NSIS and use `wails build -nsis`.
+Set `VERSION` for development builds. Tagged Actions builds embed the tag automatically. Install Go as specified in go.mod, Node 24, Wails 2.17.4 and the platform build dependencies. Use `wails dev` or `wails build`. For Linux add `-tags webkit2_41`. For the Windows installer install NSIS and use `wails build -nsis`.
 
 Work on feature branches and open a pull request against main. GitHub Actions runs race-enabled Go tests and vet on three operating systems. Linux also tests the FFmpeg stream and input cleanup. Packages builds unsigned desktop artifacts for review. After green checks and merge, push an annotated SemVer tag such as `v0.1.0-alpha.1` on the merged commit. Actions rebuilds and publishes the three desktop downloads, marking prerelease tags accordingly.
