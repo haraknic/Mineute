@@ -1,0 +1,18 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "Mineute",
+  "outputfilename": "Mineute",
+  "frontend:install": "npm ci",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto",
+  "info": {
+    "productName": "Mineute",
+    "companyName": "haraknic",
+    "productVersion": "0.1.0"
+  },
+  "author": {
+    "name": "haraknic",
+    "email": "361671283+haraknic@users.noreply.github.com"
+  }
+}

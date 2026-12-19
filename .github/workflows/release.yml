@@ -1,0 +1,80 @@
+name: Packages
+on:
+  pull_request:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev
+      - run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.4
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (!(Test-Path 'C:\Program Files (x86)\NSIS\makensis.exe')) { choco install nsis -y }
+          $env:Path += ';C:\Program Files (x86)\NSIS'
+          wails build -s -nsis
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory packages
+          Copy-Item build/bin/*installer.exe packages/Mineute-Setup.exe
+      - if: runner.os == 'macOS'
+        run: |
+          wails build -s
+          mkdir packages
+          ditto -c -k --keepParent build/bin/Mineute.app packages/Mineute-macOS.zip
+      - if: runner.os == 'Linux'
+        run: |
+          wails build -s -tags webkit2_41
+          mkdir AppDir packages
+          cp build/bin/Mineute AppDir/AppRun
+          cp build/appicon.png AppDir/mineute.png
+          printf '[Desktop Entry]\nName=Mineute\nType=Application\nExec=AppRun\nIcon=mineute\nCategories=Game;\n' > AppDir/mineute.desktop
+          curl -fsSL https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -o appimagetool
+          chmod +x appimagetool AppDir/AppRun
+          ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir packages/Mineute-x86_64.AppImage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mineute-${{ runner.os }}
+          path: packages/*
+          if-no-files-found: error
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: packages
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" packages/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${flags[@]}"
+
