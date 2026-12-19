@@ -37,9 +37,10 @@ type App struct {
 	live  *session
 }
 type Config struct {
-	Path, Password, Domain, Audio string
-	Port, FPS                     int
-	Keys                          []string
+	Path, Password, Domain, Audio      string
+	Port, FPS, Width, Quality, Bitrate int
+	GPU, DisableMouse, DisableWindow   bool
+	Keys                               []string
 }
 type session struct {
 	attempts int
@@ -140,6 +141,9 @@ func (a *App) Start(c Config) error {
 	}
 	if len(c.Keys) != 8 || c.Port < 1024 || c.Port > 65535 || c.FPS < 10 || c.FPS > 60 {
 		return errors.New("Check port, frame rate and controls")
+	}
+	if (c.Width != 960 && c.Width != 1280 && c.Width != 1920) || c.Quality < 3 || c.Quality > 15 || c.Bitrate < 2 || c.Bitrate > 60 {
+		return errors.New("Invalid encoder settings")
 	}
 	for _, k := range c.Keys {
 		if !allowed(k) {

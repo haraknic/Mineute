@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -12,11 +11,14 @@ import (
 	"net/http"
 	"os/exec"
 	"slices"
-	"strconv"
+	"sync/atomic"
+
 	"time"
 )
 
 type gameProcess struct {
+	mouse   func(string, pointer, pointer)
+	manage  func(string, string)
 	wait    func() error
 	window  func() string
 	key     func(string, string, bool)
@@ -79,7 +81,11 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 	a.mu.Unlock()
 	ctx, cancel := context.WithCancel(s.ctx)
 	defer cancel()
-	inputs := make(chan int, 2)
+	ctrl := controls{game: game, cfg: s.Config, held: map[string]bool{}, resized: make(chan struct{}, 1)}
+	ping := make(chan struct{}, 1)
+	var canGPU atomic.Bool
+	var outstanding atomic.Int32
+	fallback := make(chan struct{}, 1)
 	go func() {
 		defer cancel()
 		for {
@@ -88,30 +94,37 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 			if err != nil {
 				return
 			}
-			n, err := strconv.Atoi(string(b))
-			if err != nil || n < 0 || n > 256 {
-				return
-			}
-			select {
-			case inputs <- n:
-			case <-ctx.Done():
-				return
+			switch string(b) {
+			case "256":
+				select {
+				case ping <- struct{}{}:
+				default:
+				}
+			case "ack":
+				for n := outstanding.Load(); n > 0; n = outstanding.Load() {
+					if outstanding.CompareAndSwap(n, n-1) {
+						break
+					}
+				}
+			case "gpu":
+				canGPU.Store(true)
+			case "cpu":
+				canGPU.Store(false)
+				select {
+				case fallback <- struct{}{}:
+				default:
+				}
+			default:
+				if !ctrl.receive(b) {
+					return
+				}
 			}
 		}
 	}()
 	var start time.Time
 	var window string
-	held := 0
-	apply := func(mask int) {
-		for i, k := range s.Keys {
-			if (held^mask)&(1<<i) != 0 {
-				game.key(window, k, mask&(1<<i) != 0)
-			}
-		}
-		held = mask
-	}
 	defer func() {
-		apply(0)
+		ctrl.release()
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		s.queue = slices.DeleteFunc(s.queue, func(q *guest) bool { return q == g })
@@ -122,7 +135,23 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 	}()
 	tick := time.NewTicker(400 * time.Millisecond)
 	defer tick.Stop()
-	var frames chan []byte
+	var frames chan videoFrame
+	var stopCapture context.CancelFunc
+	var codec string
+	var restart <-chan time.Time
+	startCapture := func() {
+		if stopCapture != nil {
+			stopCapture()
+		}
+		captureCtx, stop := context.WithCancel(ctx)
+		stopCapture = stop
+		codec = ""
+		outstanding.Store(0)
+		cfg := s.Config
+		cfg.GPU = cfg.GPU && canGPU.Load()
+		frames = make(chan videoFrame, 1)
+		go encode(captureCtx, cfg, append([]string{"-framerate", fmt.Sprint(s.FPS)}, game.capture(window)...), frames)
+	}
 	var sound chan []byte
 	pos := -1
 	for {
@@ -130,15 +159,23 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 		select {
 		case <-ctx.Done():
 			return
-		case n := <-inputs:
-			if n == 256 {
-				if c.WriteJSON(map[string]bool{"pong": true}) != nil {
-					return
-				}
-			} else if !start.IsZero() {
-				apply(n)
+		case <-ping:
+			if c.WriteJSON(map[string]bool{"pong": true}) != nil {
+				return
 			}
+		case <-fallback:
+			if frames != nil && codec != "mjpeg" && codec != "" {
+				startCapture()
+			}
+		case <-ctrl.resized:
+			restart = time.After(350 * time.Millisecond)
+		case <-restart:
+			restart = nil
+			startCapture()
 		case <-tick.C:
+			if restart != nil {
+				continue
+			}
 			if frames != nil {
 				if game.window() != window {
 					return
@@ -150,7 +187,7 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 			a.mu.Unlock()
 			if i != pos {
 				pos = i
-				if c.WriteJSON(map[string]any{"position": pos, "keys": s.Keys}) != nil {
+				if c.WriteJSON(map[string]any{"position": pos, "keys": s.Keys, "windows": game.manage != nil && !s.DisableWindow, "mouse": game.mouse != nil && !s.DisableMouse}) != nil {
 					return
 				}
 			}
@@ -161,18 +198,25 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 			if window == "" {
 				continue
 			}
-			frames = make(chan []byte, 1)
-			go video(ctx, append([]string{"-framerate", fmt.Sprint(s.FPS)}, game.capture(window)...), frames)
+			startCapture()
 			if s.Audio != "" {
 				sound = make(chan []byte, 5)
 				go audio(ctx, s.Audio, sound)
 			}
 		case frame, ok := <-frames:
 			if !ok {
+				if restart != nil {
+					frames = nil
+					continue
+				}
 				c.WriteJSON(map[string]string{"error": "Capture stopped. Check FFmpeg and windowed mode."})
 				return
 			}
+			if outstanding.Load() >= 2 {
+				continue
+			}
 			if start.IsZero() {
+				ctrl.enable(window)
 				start = time.Now()
 				a.mu.Lock()
 				a.state.Uses[start.Format("2006-01-02")]++
@@ -181,7 +225,23 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 				a.save()
 				a.mu.Unlock()
 			}
-			if c.WriteMessage(websocket.BinaryMessage, frame) != nil {
+			if frame.codec != codec {
+				codec = frame.codec
+				{
+					if c.WriteJSON(map[string]string{"encoder": codec}) != nil {
+						return
+					}
+				}
+				if len(frame.init) > 0 && c.WriteMessage(websocket.BinaryMessage, append([]byte{1}, frame.init...)) != nil {
+					return
+				}
+			}
+			data := frame.data
+			if codec != "mjpeg" {
+				data = append([]byte{2}, data...)
+			}
+			outstanding.Add(1)
+			if c.WriteMessage(websocket.BinaryMessage, data) != nil {
 				return
 			}
 		case pcm := <-sound:
@@ -196,27 +256,6 @@ func splitJPEG(b []byte, atEOF bool) (int, []byte, error) {
 		return i + 2, b[:i+2], nil
 	}
 	return 0, nil, nil
-}
-func video(ctx context.Context, args []string, out chan []byte) {
-	defer close(out)
-
-	cmd := exec.CommandContext(ctx, "ffmpeg", append(args, "-vf", "scale=w='min(1280,iw)':h=-2", "-q:v", "6", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1")...)
-	quiet(cmd)
-	pipe, e := cmd.StdoutPipe()
-	if e != nil || cmd.Start() != nil {
-		return
-	}
-	defer cmd.Wait()
-	defer cmd.Process.Kill()
-	scan := bufio.NewScanner(pipe)
-	scan.Buffer(nil, 8<<20)
-	scan.Split(splitJPEG)
-	for scan.Scan() {
-		select {
-		case out <- bytes.Clone(scan.Bytes()):
-		default:
-		}
-	}
 }
 func audio(ctx context.Context, device string, out chan []byte) {
 	cmd := exec.CommandContext(ctx, "ffmpeg", append(audioArgs(device), "-ac", "2", "-ar", "48000", "-f", "s16le", "pipe:1")...)

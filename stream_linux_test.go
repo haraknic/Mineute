@@ -56,6 +56,9 @@ func TestStreamAndRelease(t *testing.T) {
 	if _, _, e = c.ReadMessage(); e != nil {
 		t.Fatal(e)
 	}
+	if _, b, e := c.ReadMessage(); e != nil || !bytes.Contains(b, []byte("mjpeg")) {
+		t.Fatalf("encoder: %s %v", b, e)
+	}
 	_, b, e := c.ReadMessage()
 	if e != nil {
 		t.Fatal(e)
@@ -63,6 +66,10 @@ func TestStreamAndRelease(t *testing.T) {
 	im, e := jpeg.Decode(bytes.NewReader(b))
 	if e != nil || im.Bounds().Dx() != 160 {
 		t.Fatalf("frame decode failed %v %q", e, b[:min(80, len(b))])
+	}
+	// Fill the two-frame budget. Input must still work while video is paused.
+	if _, _, e := c.ReadMessage(); e != nil {
+		t.Fatal(e)
 	}
 	c.WriteMessage(1, []byte("1"))
 	for _, down := range []bool{true, false} {

@@ -1,3 +1,5 @@
+import { playback } from "./video";
+import { gamePointer } from "./pointer";
 import { useState, useRef, useEffect } from "react";
 import { Button } from "@fluentui/react-components";
 export const labels = ["↑", "←", "↓", "→", "A", "B", "X", "Y"];
@@ -18,7 +20,17 @@ export default function Player() {
     [ms, latency] = useState(0),
     [keys, setKeys] = useState<string[]>([]);
   const [touch, showTouch] = useState(navigator.maxTouchPoints > 0);
-  const view = useRef<HTMLImageElement>(null),
+  const [encoder, setEncoder] = useState(""),
+    [windows, setWindows] = useState(false),
+    [mouse, setMouse] = useState(false);
+  const [menu, setMenu] = useState(false);
+  function send(event: object) {
+    const c = ws.current;
+    if (c?.readyState === 1) c.send(JSON.stringify(event));
+  }
+  const pointer = useRef(gamePointer(send)).current;
+  const movie = useRef<HTMLVideoElement>(null);
+  const view = useRef<HTMLCanvasElement>(null),
     ws = useRef<WebSocket | null>(null),
     bits = useRef(0);
   useEffect(() => () => ws.current?.close(), []);
@@ -33,14 +45,26 @@ export default function Player() {
     let next = 0,
       count = 0,
       ping = 0,
-      frame = "",
       last = 0,
       keyboard = 0,
       mapping: string[] = [],
       error = "";
     setPlaying(true);
     message("Connecting…");
-    c.onopen = () => c.send(password);
+    setEncoder("");
+    setMenu(false);
+    setWindows(false);
+    setMouse(false);
+    let player: ReturnType<typeof playback> | undefined;
+    const pressed = new Set<string>();
+    c.onopen = () => {
+      c.send(password);
+      if (
+        window.MediaSource?.isTypeSupported('video/mp4; codecs="avc1.640028"')
+      )
+        c.send("gpu");
+    };
+
     const timer = setInterval(() => {
       FPS(count);
       count = 0;
@@ -50,7 +74,23 @@ export default function Player() {
       }
     }, 1000);
     function key(e: KeyboardEvent) {
-      const k = e.code.replace(/^Key|^Arrow/, "");
+      if (e.altKey || e.ctrlKey || e.metaKey || !mapping.length) return;
+      const k = e.code
+        .replace(/^Key|^Arrow|^Digit/, "")
+        .replace(/^Enter$/, "Return")
+        .replace(/^Backspace$/, "BackSpace");
+      if (
+        !mapping.includes(k) &&
+        /^(?:[A-Z0-9]|Escape|Return|Tab|BackSpace|Space|Left|Right|Up|Down)$/.test(
+          k,
+        )
+      ) {
+        e.preventDefault();
+        if (e.repeat) return;
+        if (e.type === "keydown") pressed.add(k);
+        else pressed.delete(k);
+        send({ Key: k, Down: e.type === "keydown" });
+      }
       mapping.forEach((name, i) => {
         if (k === name) {
           e.preventDefault();
@@ -60,7 +100,11 @@ export default function Player() {
       });
     }
     function release() {
-      bits.current = keyboard = 0;
+      pointer.release();
+      pressed.forEach((k) => send({ Key: k, Down: false }));
+      pressed.clear();
+      if (c.readyState === 1) c.send("0");
+      last = bits.current = keyboard = 0;
     }
     window.addEventListener("keydown", key);
     window.addEventListener("keyup", key);
@@ -74,7 +118,7 @@ export default function Player() {
       } catch {
         // Browsers can deny gamepad access on HTTP. Keep touch and keyboard usable.
       }
-      if (pad) {
+      if (pad && document.hasFocus()) {
         const buttons = pad.buttons;
         [12, 14, 13, 15, 0, 1, 2, 3].forEach((b, i) => {
           if (buttons[b]?.pressed) mask |= 1 << i;
@@ -102,6 +146,16 @@ export default function Player() {
           latency(Math.round(performance.now() - ping));
           return;
         }
+        if (data.encoder) {
+          setEncoder(
+            data.encoder === "mjpeg"
+              ? "CPU"
+              : data.encoder.replace("h264_", "").toUpperCase(),
+          );
+          return;
+        }
+        setWindows(data.windows);
+        setMouse(data.mouse);
         mapping = data.keys;
         setKeys(mapping);
         message(
@@ -119,23 +173,23 @@ export default function Player() {
         const src = ac.createBufferSource();
         src.buffer = buf;
         src.connect(ac.destination);
-        if (next > ac.currentTime + 0.25) return;
+        if (next > ac.currentTime + 0.08) return;
         next = Math.max(next, ac.currentTime);
         src.start(next);
         next += buf.duration;
-      } else if (view.current) {
-        message("");
-        count++;
-        URL.revokeObjectURL(frame);
-        frame = URL.createObjectURL(new Blob([e.data], { type: "image/jpeg" }));
-        view.current.src = frame;
+      } else if (view.current && movie.current) {
+        player ??= playback(c, view.current, movie.current, () => {
+          message("");
+          count++;
+        });
+        void player.accept(e.data);
       }
     };
     c.onclose = () => {
       clearInterval(timer);
       release();
       ac.close();
-      URL.revokeObjectURL(frame);
+      player?.reset();
       window.removeEventListener("keydown", key);
       window.removeEventListener("keyup", key);
       window.removeEventListener("blur", release);
@@ -173,16 +227,49 @@ export default function Player() {
         </section>
       ) : (
         <>
-          <img ref={view} alt="" />
+          <canvas ref={view} {...(mouse ? pointer.events : {})} />
+          <video
+            muted
+            playsInline
+            hidden
+            ref={movie}
+            {...(mouse ? pointer.events : {})}
+          />
           <strong>{msg}</strong>
           <small>
             {fps} FPS · {remote ? "" : location.host + " · "}
-            {ms} ms
+            {ms} ms · {encoder}
           </small>
           <div className="exit">
+            {windows && !msg && (
+              <>
+                <Button onClick={() => setMenu(!menu)}>Window</Button>
+                {menu && (
+                  <div className="windowMenu">
+                    {["Focus", "Minimize", "Maximize", "Restore"].map(
+                      (action) => (
+                        <Button
+                          key={action}
+                          onClick={() => {
+                            send({ Window: action.toLowerCase() });
+                            setMenu(false);
+                          }}
+                        >
+                          {action}
+                        </Button>
+                      ),
+                    )}
+                  </div>
+                )}
+              </>
+            )}
             <Button onClick={() => showTouch(!touch)}>Touch</Button>
             <Button
-              onClick={() => document.documentElement.requestFullscreen?.()}
+              onClick={() =>
+                document.fullscreenElement
+                  ? document.exitFullscreen()
+                  : document.documentElement.requestFullscreen?.()
+              }
             >
               Fullscreen
             </Button>

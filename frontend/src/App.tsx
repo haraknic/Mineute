@@ -147,6 +147,12 @@ function Launcher({
   const [games, library] = saved<string[]>("library", []),
     [path, choose] = useState(games[0] || "");
   const [port, setPort] = saved("port", 9019),
+    [gpu, setGPU] = saved("gpu", false),
+    [width, setWidth] = saved("width", 1280),
+    [quality, setQuality] = saved("quality", 6),
+    [bitrate, setBitrate] = saved("bitrate", 12),
+    [mouse, setMouse] = saved("mouse", true),
+    [manage, setManage] = saved("manage", true),
     [fps, setFPS] = saved("fps", 30),
     [audio, setAudio] = saved("audio", "");
   const [keys, map] = saved("keys", [
@@ -195,6 +201,12 @@ function Launcher({
         Password: global ? pw : "",
         Port: port,
         FPS: fps,
+        GPU: gpu,
+        Width: width,
+        Quality: quality,
+        Bitrate: bitrate,
+        DisableMouse: !mouse,
+        DisableWindow: !manage,
         Keys: keys,
         Audio: audio,
       });
@@ -385,6 +397,68 @@ function Launcher({
             <h2>Hosting defaults</h2>
             <section>
               <label>
+                GPU encoding
+                <Switch checked={gpu} onChange={() => setGPU(!gpu)} />
+              </label>
+              <p>
+                {gpu
+                  ? "Try NVIDIA, Intel, AMD or VA-API H.264. Falls back to CPU if unavailable."
+                  : "CPU · Motion JPEG"}
+                . Changes apply to new sessions.
+              </p>
+              {gpu && (
+                <label>
+                  GPU bitrate
+                  <select
+                    value={bitrate}
+                    onChange={(e) => setBitrate(+e.target.value)}
+                  >
+                    {[4, 8, 12, 20, 35, 50].map((n) => (
+                      <option key={n} value={n}>
+                        {n} Mbps
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label>
+                CPU image quality
+                <select
+                  value={quality}
+                  onChange={(e) => setQuality(+e.target.value)}
+                >
+                  <option value={10}>Low bandwidth</option>
+                  <option value={6}>Balanced</option>
+                  <option value={3}>High detail</option>
+                </select>
+              </label>
+              <label>
+                Maximum width
+                <select
+                  value={width}
+                  onChange={(e) => setWidth(+e.target.value)}
+                >
+                  {[960, 1280, 1920].map((n) => (
+                    <option key={n} value={n}>
+                      {n} px
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Mouse and touch clicks
+                <Switch checked={mouse} onChange={() => setMouse(!mouse)} />
+              </label>
+              {s.Platform === "windows" && (
+                <label>
+                  Game window controls
+                  <Switch
+                    checked={manage}
+                    onChange={() => setManage(!manage)}
+                  />
+                </label>
+              )}
+              <label>
                 Frame rate
                 <select value={fps} onChange={(e) => setFPS(+e.target.value)}>
                   {[15, 24, 30, 45, 60].map((f) => (
@@ -554,8 +628,13 @@ function Launcher({
               <>
                 <Shield24Regular />
                 <p>
-                  Mineute restricts input and the game process, but remote code
-                  execution is still possible. Only run trusted games. You
+                  Players can send game keys
+                  {mouse ? ", clicks and scrolling" : ""}
+                  {manage && s.Platform === "windows"
+                    ? " and change the game window state"
+                    : ""}
+                  . Mineute restricts input and the game process, but remote
+                  code execution is still possible. Only run trusted games. You
                   accept this risk and agree Mineute is not liable for resulting
                   harm.
                 </p>

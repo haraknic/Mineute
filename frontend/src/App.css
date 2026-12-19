@@ -364,11 +364,28 @@ label select {
 .player section {
   color: var(--text);
 }
-.player img {
+.player video,
+.player canvas {
   position: absolute;
   width: 100%;
   height: 100%;
   object-fit: contain;
+  touch-action: none;
+  user-select: none;
+}
+.windowMenu {
+  position: absolute;
+  top: 38px;
+  left: 0;
+  display: grid;
+  gap: 3px;
+  background: #191b20;
+  padding: 6px;
+  border-radius: 7px;
+  z-index: 5;
+}
+.player small,
+.player strong {
   pointer-events: none;
 }
 .player strong {

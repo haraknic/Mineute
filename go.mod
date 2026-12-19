@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/gorilla/websocket v1.5.3
+	github.com/jezek/xgb v1.1.1
 	github.com/wailsapp/wails/v2 v2.17.4
 	golang.org/x/sys v0.48.0
 )

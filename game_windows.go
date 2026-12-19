@@ -72,7 +72,56 @@ func launch(ctx context.Context, path string) (*gameProcess, error) {
 		windows.GetWindowThreadProcessId(windows.HWND(h), &pid)
 		return pid == pi.ProcessId
 	}
+	rect, screen := u.NewProc("GetClientRect"), u.NewProc("ClientToScreen")
+	show, focus := u.NewProc("ShowWindowAsync"), u.NewProc("SetForegroundWindow")
 	return &gameProcess{
+		manage: func(id, action string) {
+			n, _ := strconv.ParseUint(id, 10, 64)
+			h := uintptr(n)
+			if !owns(h) {
+				return
+			}
+			switch action {
+			case "minimize":
+				show.Call(h, 6)
+			case "maximize":
+				show.Call(h, 3)
+			case "restore":
+				show.Call(h, 9)
+			case "focus":
+				if minimized, _, _ := u.NewProc("IsIconic").Call(h); minimized != 0 {
+					show.Call(h, 9)
+				}
+				focus.Call(h)
+			}
+		},
+		mouse: func(id string, old, p pointer) {
+			n, _ := strconv.ParseUint(id, 10, 64)
+			h := uintptr(n)
+			if !owns(h) {
+				return
+			}
+			var r [4]int32
+			if ok, _, _ := rect.Call(h, uintptr(unsafe.Pointer(&r[0]))); ok == 0 || r[2] < 1 || r[3] < 1 {
+				return
+			}
+			xy := [2]int32{int32(p.X * float64(r[2]-1)), int32(p.Y * float64(r[3]-1))}
+			packed := func() uintptr { return uintptr(uint16(xy[0])) | uintptr(uint16(xy[1]))<<16 }
+			flags := uintptr(p.Buttons&3 | (p.Buttons&4)<<2)
+			post.Call(h, 0x200, flags, packed())
+			for i, m := range []uintptr{0x201, 0x204, 0x207} {
+				if (old.Buttons^p.Buttons)&(1<<i) != 0 {
+					if p.Buttons&(1<<i) == 0 {
+						m++
+					}
+					post.Call(h, m, flags, packed())
+				}
+			}
+			if p.Wheel != 0 {
+				screen.Call(h, uintptr(unsafe.Pointer(&xy[0])))
+				post.Call(h, 0x20a, flags|uintptr(uint16(120*p.Wheel))<<16, packed())
+			}
+		},
 		wait: func() error {
 			defer close(done)
 			defer windows.CloseHandle(pi.Process)
@@ -94,7 +143,7 @@ func launch(ctx context.Context, path string) (*gameProcess, error) {
 			if !owns(uintptr(h)) {
 				return
 			}
-			vk := map[string]uintptr{"Space": 32, "Left": 37, "Up": 38, "Right": 39, "Down": 40}[k]
+			vk := map[string]uintptr{"Escape": 27, "Tab": 9, "Return": 13, "BackSpace": 8, "Space": 32, "Left": 37, "Up": 38, "Right": 39, "Down": 40}[k]
 			if vk == 0 {
 				vk = uintptr(k[0])
 			}
