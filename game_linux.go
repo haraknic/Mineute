@@ -24,7 +24,18 @@ func launch(ctx context.Context, path string) (*gameProcess, error) {
 		return nil, err
 	}
 	window := func() string {
-		b, _ := exec.CommandContext(ctx, "xdotool", "search", "--onlyvisible", "--pid", fmt.Sprint(cmd.Process.Pid)).Output()
+		// Bubblewrap can remain as a monitor above the actual game.
+		pid := fmt.Sprint(cmd.Process.Pid)
+		for depth := 0; depth < 3; depth++ {
+			children, _ := os.ReadFile(fmt.Sprintf("/proc/%s/task/%s/children", pid, pid))
+			fields := strings.Fields(string(children))
+			exe, _ := os.Readlink("/proc/" + pid + "/exe")
+			if filepath.Base(exe) != "bwrap" || len(fields) == 0 {
+				break
+			}
+			pid = fields[0]
+		}
+		b, _ := exec.CommandContext(ctx, "xdotool", "search", "--onlyvisible", "--pid", pid).Output()
 		if ids := strings.Fields(string(b)); len(ids) > 0 {
 			return ids[0]
 		}

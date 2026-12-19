@@ -1,0 +1,616 @@
+import { useEffect, useState } from "react";
+import {
+  Button,
+  FluentProvider,
+  webDarkTheme,
+  webLightTheme,
+  Switch,
+} from "@fluentui/react-components";
+import {
+  Games24Regular,
+  Home24Regular,
+  ChartMultiple24Regular,
+  Settings24Regular,
+  Add24Regular,
+  PlugConnected24Regular,
+  Dismiss24Regular,
+  Desktop24Regular,
+  Shield24Regular,
+} from "@fluentui/react-icons";
+import Player, { labels } from "./Player";
+import "./App.css";
+
+type Status = {
+  Platform: string;
+  Address: string;
+  Error: string;
+  Blocked: Record<string, boolean>;
+  Recent: string[] | null;
+  Uses: Record<string, number>;
+  Seconds: Record<string, number>;
+};
+const api = (window as any).go?.main.App;
+function saved<T>(key: string, initial: T): [T, (value: T) => void] {
+  const [v, set] = useState<T>(
+    () => JSON.parse(localStorage.getItem(key) ?? "null") ?? initial,
+  );
+  return [
+    v,
+    (value) => {
+      localStorage.setItem(key, JSON.stringify(value));
+      set(value);
+    },
+  ];
+}
+const pages = ["Home", "My games", "Statistics", "Settings"];
+const icons = [
+  <Home24Regular />,
+  <Games24Regular />,
+  <ChartMultiple24Regular />,
+  <Settings24Regular />,
+];
+const name = (p: string) =>
+  p
+    .split(/[\\/]/)
+    .pop()!
+    .replace(/\.exe$/i, "");
+function Stats({ s }: { s: Status }) {
+  const days = Array.from({ length: 7 }, (_, i) => {
+    let d = new Date();
+    d.setDate(d.getDate() - 6 + i);
+    return d.toLocaleDateString("sv-SE");
+  });
+  const sum = (o: Record<string, number>) =>
+    Object.values(o).reduce((a, b) => a + b, 0);
+  return (
+    <>
+      <div className="charts">
+        {[s.Uses, s.Seconds].map((series, i) => (
+          <section key={i}>
+            <b>{i ? "Hours played" : "Sessions"}</b>
+            <h1>{i ? (sum(series) / 3600).toFixed(2) : sum(series)}</h1>
+            <div className="bars">
+              {days.map((d) => (
+                <div
+                  key={d}
+                  title={
+                    d +
+                    " · " +
+                    (series[d] || 0) +
+                    (i ? " seconds" : " sessions")
+                  }
+                >
+                  <i
+                    style={{
+                      height:
+                        2 +
+                        (95 * (series[d] || 0)) /
+                          Math.max(1, ...days.map((x) => series[x] || 0)),
+                    }}
+                  />
+                  {d.slice(5)}
+                </div>
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+      <h2>Recent players</h2>
+      {!s.Recent?.length && (
+        <p>Addresses appear here after the first stream.</p>
+      )}
+      {[...new Set([...(s.Recent || []), ...Object.keys(s.Blocked)])].map(
+        (ip) => (
+          <section className="row" key={ip}>
+            {ip}
+            <Button onClick={() => api.Block(ip, !s.Blocked[ip])}>
+              {s.Blocked[ip] ? "Unblock" : "Block IP"}
+            </Button>
+          </section>
+        ),
+      )}
+    </>
+  );
+}
+export default function App() {
+  const [light, setLight] = saved("light", false);
+  return (
+    <FluentProvider
+      theme={light ? webLightTheme : webDarkTheme}
+      className={light ? "light" : "dark"}
+    >
+      {api ? <Launcher light={light} setLight={setLight} /> : <Player />}
+    </FluentProvider>
+  );
+}
+function Launcher({
+  light,
+  setLight,
+}: {
+  light: boolean;
+  setLight: (x: boolean) => void;
+}) {
+  const [page, go] = useState(0),
+    [modal, open] = useState(""),
+    [tab, change] = useState(0),
+    [global, remote] = useState(false),
+    [error, fail] = useState("");
+  const [s, status] = useState<Status>({
+    Platform: "",
+    Address: "",
+    Error: "",
+    Recent: null,
+    Blocked: {},
+    Uses: {},
+    Seconds: {},
+  });
+  const [games, library] = saved<string[]>("library", []),
+    [path, choose] = useState(games[0] || "");
+  const [port, setPort] = saved("port", 9019),
+    [fps, setFPS] = saved("fps", 30),
+    [audio, setAudio] = saved("audio", "");
+  const [keys, map] = saved("keys", [
+    "W",
+    "A",
+    "S",
+    "D",
+    "Space",
+    "E",
+    "Q",
+    "R",
+  ]);
+  const [pw, password] = useState(""),
+    [domain, host] = saved("host", ""),
+    [address, connect] = useState("");
+  const supported = ["windows", "linux"].includes(s.Platform);
+  const refresh = () => api.Status().then(status);
+  useEffect(() => {
+    refresh();
+    let t = setInterval(refresh, 2000);
+    return () => clearInterval(t);
+  }, []);
+  function dialog(m: string) {
+    fail("");
+    change(0);
+    password("");
+    remote(false);
+    open(m);
+  }
+  async function add() {
+    try {
+      let p = await api.Pick();
+      if (p) {
+        library([...new Set([p, ...games])]);
+        choose(p);
+      }
+    } catch (e) {
+      fail(String(e));
+    }
+  }
+  async function start() {
+    try {
+      await api.Start({
+        Path: path,
+        Domain: global ? domain.trim() : "",
+        Password: global ? pw : "",
+        Port: port,
+        FPS: fps,
+        Keys: keys,
+        Audio: audio,
+      });
+      dialog("");
+      refresh();
+    } catch (e) {
+      fail(String(e));
+    }
+  }
+  function join() {
+    try {
+      let u = new URL(address.includes("://") ? address : "http://" + address);
+      if (
+        !["http:", "https:"].includes(u.protocol) ||
+        u.username ||
+        u.password ||
+        u.pathname !== "/" ||
+        u.search ||
+        u.hash
+      )
+        throw Error();
+      if (
+        u.protocol === "http:" &&
+        !/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)\d+(\.\d+)*$/.test(
+          u.hostname,
+        )
+      )
+        throw Error();
+      if (u.protocol === "https:" && modal !== "Trust host") {
+        open("Trust host");
+        return;
+      }
+      (window as any).runtime.BrowserOpenURL(u.href);
+      dialog("");
+    } catch {
+      fail("Enter a private IPv4 address and port or an HTTPS URL.");
+    }
+  }
+  const disabled = !supported || !!s.Address;
+  const tip = !supported
+    ? "Hosting is available on Windows and Linux only."
+    : s.Address
+      ? "Stop the current Mineute first."
+      : "";
+  const controls = (
+    <div className="actions">
+      <span title={tip}>
+        <Button
+          appearance="primary"
+          disabled={disabled}
+          icon={<Add24Regular />}
+          onClick={() => dialog("Start a Mineute")}
+        >
+          Start a <em>Mineute</em>
+        </Button>
+      </span>
+      <Button
+        icon={<PlugConnected24Regular />}
+        onClick={() => dialog("Connect to a Mineute")}
+      >
+        Connect to a <em>Mineute</em>
+      </Button>
+    </div>
+  );
+  return (
+    <div className="layout">
+      <aside>
+        <header>
+          <i>
+            <Games24Regular />
+          </i>
+          Mineute
+        </header>
+        {pages.map((p, i) => (
+          <button
+            className={page === i ? "selected" : ""}
+            onClick={() => go(i)}
+            key={p}
+          >
+            {icons[i]}
+            {p}
+          </button>
+        ))}
+        <footer>
+          <Desktop24Regular />
+          {s.Address ? "Hosting" : supported ? "Host ready" : "Client mode"}
+        </footer>
+      </aside>
+      <main>
+        <div className="row">
+          <h1>{pages[page]}</h1>
+          {page !== 0 && controls}
+        </div>
+        {s.Address && (
+          <section className="row live">
+            <div>
+              <b>● Hosting now</b>
+              <div>{s.Address}</div>
+            </div>
+            <Button onClick={() => api.Stop().then(refresh)}>
+              Stop Mineute
+            </Button>
+          </section>
+        )}
+        {(s.Error || (!modal && error)) && (
+          <p role="alert">{error || s.Error}</p>
+        )}
+        {page === 0 && (
+          <article>
+            <div className="sky">
+              <div className="sun" />
+              <div className="ridge" />
+              <div className="near" />
+            </div>
+            <div className="copy">
+              <b>PERSONAL CLOUD GAMING</b>
+              <h1>Your games, anywhere.</h1>
+              <p>Play on another device using the power of your PC.</p>
+              {controls}
+            </div>
+          </article>
+        )}
+        {page < 2 && (
+          <>
+            <div className="row shelf">
+              <h2>
+                {page ? "Library" : "My games"} <small>{games.length}</small>
+              </h2>
+              <Button
+                icon={<Add24Regular />}
+                disabled={!supported}
+                onClick={add}
+              >
+                Add game
+              </Button>
+            </div>
+            <div className="grid">
+              {games.map((p, i) => (
+                <div key={p}>
+                  <button
+                    className="cover"
+                    disabled={disabled}
+                    title={tip || p}
+                    style={{ filter: "hue-rotate(" + i * 58 + "deg)" }}
+                    onClick={() => {
+                      choose(p);
+                      dialog("Start a Mineute");
+                    }}
+                  >
+                    <Games24Regular />
+                    <strong>{name(p)}</strong>
+                  </button>
+                  <div className="row">
+                    <b>{name(p)}</b>
+                    <Button
+                      appearance="subtle"
+                      aria-label="Remove from library"
+                      icon={<Dismiss24Regular />}
+                      onClick={() => {
+                        const rest = games.filter((g) => g !== p);
+                        library(rest);
+                        if (path === p) choose(rest[0] || "");
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+              {supported && (
+                <button className="cover empty" onClick={add}>
+                  <Add24Regular />
+                  Choose a game
+                </button>
+              )}
+            </div>
+            {!supported && (
+              <p>Connect to your Windows or Linux PC to start playing.</p>
+            )}
+          </>
+        )}
+        {page === 2 && <Stats s={s} />}
+        {page === 3 && (
+          <>
+            <h2>Appearance</h2>
+            <section className="row">
+              Light theme
+              <Switch checked={light} onChange={() => setLight(!light)} />
+            </section>
+            <h2>Hosting defaults</h2>
+            <section>
+              <label>
+                Frame rate
+                <select value={fps} onChange={(e) => setFPS(+e.target.value)}>
+                  {[15, 24, 30, 45, 60].map((f) => (
+                    <option key={f}>{f}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Network port
+                <input
+                  type="number"
+                  min="1024"
+                  max="65535"
+                  value={port}
+                  onChange={(e) => setPort(+e.target.value)}
+                />
+              </label>
+              <label>
+                Audio capture device
+                <input
+                  placeholder="Silent by default"
+                  value={audio}
+                  onChange={(e) => setAudio(e.target.value)}
+                />
+              </label>
+              <p>
+                Use a DirectShow loopback device on Windows or a PulseAudio
+                monitor on Linux. This can share all system audio.
+              </p>
+            </section>
+          </>
+        )}
+      </main>
+      {modal && (
+        <div className="shade">
+          <section role="dialog" aria-modal="true">
+            <div className="row">
+              <h2>{modal}</h2>
+              <Button
+                aria-label="Close"
+                appearance="subtle"
+                icon={<Dismiss24Regular />}
+                onClick={() => dialog("")}
+              />
+            </div>
+            {modal === "Start a Mineute" ? (
+              <>
+                <div className="tabs">
+                  {["Session", "Touch & controller"].map((t, i) => (
+                    <Button
+                      key={i}
+                      appearance={tab === i ? "primary" : "subtle"}
+                      onClick={() => change(i)}
+                    >
+                      {t}
+                    </Button>
+                  ))}
+                </div>
+                {tab === 0 ? (
+                  <>
+                    <label>
+                      Game
+                      <select
+                        value={path}
+                        onChange={(e) => choose(e.target.value)}
+                      >
+                        {games.map((p) => (
+                          <option value={p} key={p}>
+                            {name(p)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <Button onClick={add}>Browse…</Button>
+                    <label>
+                      Access
+                      <select
+                        value={+global}
+                        onChange={(e) => remote(!!+e.target.value)}
+                      >
+                        <option value={0}>Local network</option>
+                        <option value={1}>Global · Password protected</option>
+                      </select>
+                    </label>
+                    {global ? (
+                      <>
+                        <label>
+                          TLS hostname
+                          <input
+                            value={domain}
+                            onChange={(e) => host(e.target.value)}
+                          />
+                        </label>
+                        <label>
+                          Password
+                          <input
+                            type="password"
+                            placeholder="12+ characters"
+                            value={pw}
+                            onChange={(e) => password(e.target.value)}
+                          />
+                        </label>
+                        <p>
+                          Requires MINEUTE_CERT and MINEUTE_KEY and a reachable
+                          host.
+                        </p>
+                      </>
+                    ) : (
+                      <p>
+                        Anyone on the same subnet can play. Use a trusted
+                        router.
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      Choose the keyboard keys sent by the directional pad and
+                      four action buttons. PlayStation face buttons follow the
+                      same physical positions.
+                    </p>
+                    <div className="maps">
+                      {labels.map((l, i) => (
+                        <label key={l}>
+                          {l}
+                          <select
+                            value={keys[i]}
+                            onChange={(e) =>
+                              map(
+                                keys.map((k, j) =>
+                                  i === j ? e.target.value : k,
+                                ),
+                              )
+                            }
+                          >
+                            {[
+                              ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                              "Space",
+                              "Left",
+                              "Up",
+                              "Down",
+                              "Right",
+                            ].map((k) => (
+                              <option key={k}>{k}</option>
+                            ))}
+                          </select>
+                        </label>
+                      ))}
+                    </div>
+                  </>
+                )}
+                <hr />
+                <Button
+                  appearance="primary"
+                  disabled={
+                    !path ||
+                    (global && (!domain.trim() || pw.length < 12)) ||
+                    new Set(keys).size !== 8
+                  }
+                  onClick={() => (tab ? open("Before you host") : change(1))}
+                >
+                  {tab ? "Review and start" : "Set controls"}
+                </Button>
+                {new Set(keys).size !== 8 && " Choose unique keys."}
+              </>
+            ) : modal === "Before you host" ? (
+              <>
+                <Shield24Regular />
+                <p>
+                  Mineute restricts input and the game process, but remote code
+                  execution is still possible. Only run trusted games. You
+                  accept this risk and agree Mineute is not liable for resulting
+                  harm.
+                </p>
+                <p>
+                  {global
+                    ? "Global is for your own devices on other networks. Sharing with friends is unsupported. Never share access with strangers."
+                    : "Local access is open to devices on your subnet. Never host on shared or public Wi-Fi."}
+                </p>
+                <div className="actions">
+                  <Button appearance="primary" onClick={start}>
+                    Yeah sure I agree
+                  </Button>
+                  {global && (
+                    <Button
+                      onClick={() => {
+                        remote(false);
+                        open("Start a Mineute");
+                        change(0);
+                      }}
+                    >
+                      Go Local (much safer)?
+                    </Button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                {modal === "Trust host" ? (
+                  <p>
+                    The host can see and log your IP address for monitoring.
+                    Only continue if you trust {address}.
+                  </p>
+                ) : (
+                  <>
+                    <p>
+                      Enter the address displayed on your host PC. The player
+                      opens in your browser.
+                    </p>
+                    <input
+                      placeholder="192.168.1.20:9019"
+                      value={address}
+                      onChange={(e) => connect(e.target.value)}
+                    />
+                    <hr />
+                  </>
+                )}
+                <Button appearance="primary" onClick={join}>
+                  {modal === "Trust host" ? "I trust this host" : "Connect"}
+                </Button>
+              </>
+            )}
+            {error && <p role="alert">{error}</p>}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
