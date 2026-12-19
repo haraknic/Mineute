@@ -65,6 +65,7 @@ type notice struct {
 	Error, Encoder, Capture                string
 }
 type gameView struct {
+	audioFailed                       bool
 	gamepad                           bool
 	lastPad                           padState
 	ws                                *websocket.Conn
@@ -195,6 +196,9 @@ func (g *gameView) read(ctx context.Context, in chan []byte) {
 	}
 }
 func (g *gameView) handle(n notice) error {
+	if n.AudioFailed {
+		g.audioFailed = true
+	}
 	if n.Error != "" {
 		return errors.New(n.Error)
 	}
@@ -299,6 +303,9 @@ func (g *gameView) controls() {
 				p.Triggers[i] = uint8(e.StandardGamepadButtonValue(id, e.StandardGamepadButton(i+6)) * 255)
 			}
 		}
+		if !g.focused {
+			p = padState{}
+		}
 		if p != g.lastPad {
 			g.send(inputEvent{Pad: &p})
 			g.lastPad = p
@@ -386,6 +393,9 @@ func (g *gameView) Draw(screen *e.Image) {
 	label := fmt.Sprintf("%d FPS  %d ms  %s  %s  %s", g.fps, g.ms, mode, g.codec, g.address)
 	if !g.expires.IsZero() {
 		label += "  " + time.Until(g.expires).Round(time.Second).String() + " left"
+	}
+	if g.audioFailed {
+		label += " | Audio capture failed"
 	}
 	if !g.focused {
 		label += "  | Game input paused"

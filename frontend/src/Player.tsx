@@ -285,7 +285,7 @@ export default function Player({
         setMouse(data.mouse);
         passthrough = !!data.gamepad;
         mapping = data.keys;
-        setKeys(mapping);
+        setKeys(passthrough ? [] : mapping);
         message(
           data.position
             ? "You are " + ordinal(data.position) + " in line. Please wait…"

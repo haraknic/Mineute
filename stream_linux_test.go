@@ -15,7 +15,7 @@ import (
 )
 
 // A looping image sequence exercises the production encoder without a GPU or desktop.
-func TestStreamAndRelease(t *testing.T) {
+func fixtureJPEG(t *testing.T) string {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "test.jpg")
 	f, err := os.Create(path)
@@ -26,6 +26,11 @@ func TestStreamAndRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Close()
+	return path
+}
+func TestStreamAndRelease(t *testing.T) {
+	dir := t.TempDir()
+	path := fixtureJPEG(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	s := &session{ctx: ctx, Config: Config{Keys: []string{"W"}, FPS: 10}}
@@ -112,5 +117,59 @@ func TestNoHardwareFallback(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("no CPU fallback")
+	}
+}
+
+func TestPlaytimeExpiryAndReconnect(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	path := fixtureJPEG(t)
+	const ip = "192.168.0.2"
+	s := &session{ctx: ctx, Config: Config{Playtime: 1, FPS: 10}, used: map[string]time.Duration{ip: 58 * time.Second}}
+	a := &App{live: s, file: filepath.Join(t.TempDir(), "history.json"), state: State{Stats: Stats{Uses: map[string]int{}, Seconds: map[string]int{}}}}
+	game := &gameProcess{window: func() string { return "game" }, capture: func(string) []string { return []string{"-re", "-loop", "1", "-f", "image2", "-i", path} }}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { a.join(s, game, ip, w, r) }))
+	defer server.Close()
+	connect := func() *websocket.Conn {
+		c, _, err := websocket.DefaultDialer.Dial("ws"+server.URL[4:], http.Header{"Origin": {server.URL}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		c.SetReadDeadline(time.Now().Add(12 * time.Second))
+		c.WriteMessage(1, nil)
+		return c
+	}
+	read := func(c *websocket.Conn) []byte {
+		_, b, e := c.ReadMessage()
+		if e != nil {
+			t.Fatal(e)
+		}
+		return b
+	}
+	first := connect()
+	if !bytes.Contains(read(first), []byte(`"position":0`)) {
+		t.Fatal("first position")
+	}
+	queued := connect()
+	if !bytes.Contains(read(queued), []byte(`"position":1`)) {
+		t.Fatal("missing queue")
+	}
+	if !bytes.Contains(read(first), []byte(`"playSeconds":2`)) {
+		t.Fatal("missing remaining time")
+	}
+	for i := 0; i < 6; i++ {
+		if bytes.Contains(read(first), []byte(expired)) {
+			break
+		}
+		if i == 5 {
+			t.Fatal("missing timeout")
+		}
+	}
+	if !bytes.Contains(read(queued), []byte(`"position":0`)) || !bytes.Contains(read(queued), []byte(expired)) {
+		t.Fatal("duplicate IP bypassed limit")
+	}
+	if !bytes.Contains(read(connect()), []byte(expired)) {
+		t.Fatal("reconnect bypassed limit")
 	}
 }

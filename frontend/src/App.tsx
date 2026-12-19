@@ -830,6 +830,7 @@ function Launcher({
                         <label key={l}>
                           {l}
                           <select
+                            disabled={gamepad}
                             value={keys[i]}
                             onChange={(e) =>
                               map(
@@ -875,6 +876,7 @@ function Launcher({
                 <p>
                   Players can send game keys
                   {nativeKeys ? " through foreground keyboard input" : ""}
+                  {gamepad ? ", system-wide controller input" : ""}
                   {mouse ? ", clicks and scrolling" : ""}
                   {manage && s.Platform === "windows"
                     ? " and change the game window state"
