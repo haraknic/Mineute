@@ -143,6 +143,9 @@ try {
       await page.keyboard.press("w");
       await page.keyboard.press("Escape");
       await page.waitForTimeout(200);
+      // The overlay fades after 3 s without pointer activity; move the mouse
+      // like a player would before reaching for Leave.
+      await page.mouse.move(160, 90);
       await page.getByText("Leave", { exact: true }).click();
       await page.close();
     } catch (e) {
