@@ -7,7 +7,8 @@ An experimental personal game streamer built with Go, Wails 2, React and Fluent 
 | Windows x64 | FFmpeg with gfxcapture and hwnd support, or gdigrab fallback | Browser or desktop launcher |
 | Linux x64 | X11, Bubblewrap, xdotool and FFmpeg with x11grab | Browser or desktop launcher |
 | macOS Intel and Apple silicon | Disabled | Browser or desktop launcher |
-| iOS and Android | Disabled | Mobile browser with touch controls |
+| iPhone and iPad | Disabled | Mobile browser or [SwiftUI client](ios/README.md) with touch controls |
+| Android | Disabled | Mobile browser with touch controls |
 
 ## Runtime setup
 
@@ -50,7 +51,7 @@ The server sees the connecting address on the initial page request, before the b
 - Video starts over WebSocket and switches to an unordered WebRTC data channel over UDP when direct connectivity succeeds. No STUN or TURN servers are configured. On connection failure or sustained loss of displayed frames, playback continues on the reliable connection. Input, audio and authentication stay on WebSocket. WebRTC can expose network interface addresses to the peer.
 - The overlay reports displayed frame submissions per second, control round-trip time, capture path, encoder and transport. Adaptive bitrate uses delivery feedback to adjust the transmitted video budget by skipping independent frames. GPU bitrate controls the initial encoder target. No platform guarantees 120 FPS. Try a 960 px maximum width and 60 FPS before raising the ceiling to 90 or 120 FPS.
 - Audio defaults to off. Enter an exact DirectShow loopback device name or PulseAudio monitor source under Settings. A wrong device can result in silence or share unintended audio. Stereo PCM uses about 1.54 Mbps in addition to video.
-- Game selection is manual. There is no Steam scan, native mobile package or automatic game artwork yet.
+- Game selection is manual. There is no Steam scan, signed mobile release or automatic game artwork yet.
 
 ### Audio and cursor troubleshooting
 

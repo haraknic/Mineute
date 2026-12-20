@@ -1,0 +1,40 @@
+name: iOS simulator
+on:
+  pull_request:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test address parsing and navigation restrictions
+        run: swift test
+      - name: Generate Xcode project
+        run: |
+          curl --fail --silent --show-error --location --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+      - name: Build unsigned iPhone and iPad Simulator app
+        run: |
+          xcodebuild -quiet -project Mineute.xcodeproj -scheme Mineute -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData \
+            CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO build
+          app=DerivedData/Build/Products/Debug-iphonesimulator/Mineute.app
+          test -x "$app/Mineute"
+          plutil -lint "$app/Info.plist" "$app/PrivacyInfo.xcprivacy"
+          ditto -c -k --keepParent "$app" Mineute-iOS-Simulator.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mineute-iOS-Simulator
+          path: ios/Mineute-iOS-Simulator.zip
+          if-no-files-found: error
