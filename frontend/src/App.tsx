@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import {
   Button,
   FluentProvider,
-  webDarkTheme,
-  webLightTheme,
   Switch,
+  Tab,
+  TabList,
 } from "@fluentui/react-components";
 import {
   Games24Regular,
@@ -14,10 +14,12 @@ import {
   Add24Regular,
   PlugConnected24Regular,
   Dismiss24Regular,
-  Desktop24Regular,
   Shield24Regular,
+  Play24Filled,
+  Globe20Regular,
 } from "@fluentui/react-icons";
 import Player, { labels } from "./Player";
+import { darkTheme, lightTheme } from "./theme";
 import "./App.css";
 
 type Status = {
@@ -55,6 +57,18 @@ const name = (p: string) =>
     .split(/[\\/]/)
     .pop()!
     .replace(/\.exe$/i, "");
+// Stable cover colours per game, so a tile keeps its look when the library reorders.
+const cover = (p: string) => {
+  let h = 0;
+  for (const c of p) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const a = 200 + (h % 70),
+    b = (a + 40 + ((h >> 8) % 60)) % 360;
+  return `linear-gradient(140deg, hsl(${a} 62% 18%), hsl(${b} 45% 42%) 60%, hsl(${(b + 30) % 360} 70% 66%))`;
+};
+const hours = (sec: number) => {
+  const m = Math.round(sec / 60);
+  return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min";
+};
 function Stats({ s }: { s: Status }) {
   const days = Array.from({ length: 7 }, (_, i) => {
     let d = new Date();
@@ -63,13 +77,14 @@ function Stats({ s }: { s: Status }) {
   });
   const sum = (o: Record<string, number>) =>
     Object.values(o).reduce((a, b) => a + b, 0);
+  const ips = [...new Set([...(s.Recent || []), ...Object.keys(s.Blocked)])];
   return (
     <>
       <div className="charts">
         {[s.Uses, s.Seconds].map((series, i) => (
           <section key={i}>
-            <b>{i ? "Hours played" : "Sessions"}</b>
-            <h1>{i ? (sum(series) / 3600).toFixed(2) : sum(series)}</h1>
+            <b>{i ? "Time played" : "Sessions"}</b>
+            <strong>{i ? hours(sum(series)) : sum(series)}</strong>
             <div className="bars">
               {days.map((d) => (
                 <div
@@ -77,8 +92,7 @@ function Stats({ s }: { s: Status }) {
                   title={
                     d +
                     " · " +
-                    (series[d] || 0) +
-                    (i ? " seconds" : " sessions")
+                    (i ? hours(series[d] || 0) : (series[d] || 0) + " sessions")
                   }
                 >
                   <i
@@ -89,7 +103,9 @@ function Stats({ s }: { s: Status }) {
                           Math.max(1, ...days.map((x) => series[x] || 0)),
                     }}
                   />
-                  {d.slice(5)}
+                  {new Date(d + "T12:00").toLocaleDateString(undefined, {
+                    weekday: "short",
+                  })}
                 </div>
               ))}
             </div>
@@ -100,15 +116,24 @@ function Stats({ s }: { s: Status }) {
       {!s.Recent?.length && (
         <p>Addresses appear here after the first stream.</p>
       )}
-      {[...new Set([...(s.Recent || []), ...Object.keys(s.Blocked)])].map(
-        (ip) => (
-          <section className="row" key={ip}>
-            {ip}
-            <Button onClick={() => api.Block(ip, !s.Blocked[ip])}>
-              {s.Blocked[ip] ? "Unblock" : "Block IP"}
-            </Button>
-          </section>
-        ),
+      {ips.length > 0 && (
+        <section className="list">
+          {ips.map((ip) => (
+            <div className="row" key={ip}>
+              <span>
+                <Globe20Regular />
+                {ip}
+                {s.Blocked[ip] && <span className="tag">Blocked</span>}
+              </span>
+              <Button
+                appearance="subtle"
+                onClick={() => api.Block(ip, !s.Blocked[ip])}
+              >
+                {s.Blocked[ip] ? "Unblock" : "Block"}
+              </Button>
+            </div>
+          ))}
+        </section>
       )}
     </>
   );
@@ -117,7 +142,7 @@ export default function App() {
   const [light, setLight] = saved("light", false);
   return (
     <FluentProvider
-      theme={light ? webLightTheme : webDarkTheme}
+      theme={light ? lightTheme : darkTheme}
       className={light ? "light" : "dark"}
     >
       {api ? <Launcher light={light} setLight={setLight} /> : <Player />}
@@ -423,19 +448,29 @@ function Launcher({
             Mineute<small className="version">{s.Version}</small>
           </span>
         </header>
-        {pages.map((p, i) => (
-          <button
-            className={page === i ? "selected" : ""}
-            onClick={() => go(i)}
-            key={p}
-          >
-            {icons[i]}
-            {p}
-          </button>
-        ))}
-        <footer>
-          <Desktop24Regular />
-          {s.Address ? "Hosting" : supported ? "Host ready" : "Client mode"}
+        <nav aria-label="Main">
+          {pages.map((p, i) => (
+            <button
+              className={page === i ? "selected" : ""}
+              aria-current={page === i ? "page" : undefined}
+              title={p}
+              onClick={() => go(i)}
+              key={p}
+            >
+              {icons[i]}
+              <span>{p}</span>
+            </button>
+          ))}
+        </nav>
+        <footer
+          title={
+            s.Address ? "Hosting" : supported ? "Host ready" : "Client mode"
+          }
+        >
+          <i className={s.Address ? "on" : ""} />
+          <span>
+            {s.Address ? "Hosting" : supported ? "Host ready" : "Client mode"}
+          </span>
         </footer>
       </aside>
       <main inert={connecting}>
@@ -446,8 +481,11 @@ function Launcher({
         {s.Address && (
           <section className="row live">
             <div>
-              <b>● Hosting now</b>
-              <div>{s.Address}</div>
+              <i />
+              <div>
+                <b>Hosting now</b>
+                <code>{s.Address}</code>
+              </div>
             </div>
             <Button onClick={() => api.Stop().then(refresh)}>
               Stop Mineute
@@ -465,7 +503,7 @@ function Launcher({
               <div className="near" />
             </div>
             <div className="copy">
-              <b>PERSONAL CLOUD GAMING</b>
+              <b>Personal cloud gaming</b>
               <h1>Your games, anywhere.</h1>
               <p>Play on another device using the power of your PC.</p>
               {controls}
@@ -487,26 +525,32 @@ function Launcher({
               </Button>
             </div>
             <div className="grid">
-              {games.map((p, i) => (
-                <div key={p}>
+              {games.map((p) => (
+                <div className="tile" key={p}>
                   <button
                     className="cover"
                     disabled={disabled}
                     title={tip || p}
-                    style={{ filter: "hue-rotate(" + i * 58 + "deg)" }}
+                    aria-label={"Start a Mineute with " + name(p)}
+                    style={{ background: cover(p) }}
                     onClick={() => {
                       choose(p);
                       dialog("Start a Mineute");
                     }}
                   >
-                    <Games24Regular />
-                    <strong>{name(p)}</strong>
+                    <span className="mono" aria-hidden>
+                      {name(p).slice(0, 1).toUpperCase()}
+                    </span>
+                    <span className="play" aria-hidden>
+                      <Play24Filled />
+                    </span>
                   </button>
                   <div className="row">
-                    <b>{name(p)}</b>
+                    <b title={p}>{name(p)}</b>
                     <Button
                       appearance="subtle"
-                      aria-label="Remove from library"
+                      title="Remove from library"
+                      aria-label={"Remove " + name(p) + " from library"}
                       icon={<Dismiss24Regular />}
                       onClick={() => {
                         const rest = games.filter((g) => g !== p);
@@ -520,7 +564,7 @@ function Launcher({
               {supported && (
                 <button className="cover empty" onClick={add}>
                   <Add24Regular />
-                  Choose a game
+                  {games.length ? "Add another game" : "Add your first game"}
                 </button>
               )}
             </div>
@@ -764,7 +808,7 @@ function Launcher({
       {ready && ask && !modal && (
         <div className="shade">
           <section role="dialog" aria-modal="true">
-            <h2>Restart Mineute to Apply Update {ready}?</h2>
+            <h2>Restart to install {ready}?</h2>
             <p>
               {s.Address
                 ? "Stop hosting before restarting."
@@ -813,17 +857,14 @@ function Launcher({
             </div>
             {modal === "Start a Mineute" ? (
               <>
-                <div className="tabs">
-                  {["Session", "Touch & controller"].map((t, i) => (
-                    <Button
-                      key={i}
-                      appearance={tab === i ? "primary" : "subtle"}
-                      onClick={() => change(i)}
-                    >
-                      {t}
-                    </Button>
-                  ))}
-                </div>
+                <TabList
+                  className="tabs"
+                  selectedValue={tab}
+                  onTabSelect={(_, d) => change(d.value as number)}
+                >
+                  <Tab value={0}>Session</Tab>
+                  <Tab value={1}>Touch & controller</Tab>
+                </TabList>
                 {tab === 0 ? (
                   <>
                     <label>
@@ -990,7 +1031,7 @@ function Launcher({
                 </p>
                 <div className="actions">
                   <Button appearance="primary" onClick={start}>
-                    Yeah sure I agree
+                    I understand, start hosting
                   </Button>
                   {global && (
                     <Button
@@ -1000,7 +1041,7 @@ function Launcher({
                         change(0);
                       }}
                     >
-                      Go Local (much safer)?
+                      Use local network instead
                     </Button>
                   )}
                 </div>

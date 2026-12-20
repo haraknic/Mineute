@@ -4,9 +4,16 @@
 body {
   margin: 0;
   font:
-    14px "Segoe UI Variable",
+    14px/20px "Segoe UI Variable Text",
+    "Segoe UI Variable",
     "Segoe UI",
+    system-ui,
+    -apple-system,
+    "Noto Sans",
+    Cantarell,
+    Ubuntu,
     sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 button,
 input,
@@ -19,22 +26,46 @@ button {
 button:disabled {
   cursor: default;
 }
+/* Text box and combo box, Windows 11 control spec */
 input,
 select {
-  background: var(--card);
+  background: var(--control);
   color: inherit;
   border: 1px solid var(--line);
-  border-bottom: 1px solid #888;
-  border-radius: 5px;
-  padding: 8px 12px;
+  border-bottom-color: var(--control-edge);
+  border-radius: 4px;
+  min-height: 32px;
+  padding: 5px 11px;
   max-width: 100%;
   width: 100%;
+  outline: none;
+  transition: background-color 83ms linear;
+}
+input:hover,
+select:hover {
+  background: var(--card-hover);
+}
+input:focus,
+select:focus-visible {
+  background: var(--rail);
+  border-bottom: 2px solid var(--accent);
+  padding-bottom: 4px;
+}
+input::placeholder {
+  color: var(--faint);
+}
+input:disabled,
+select:disabled {
+  opacity: 0.45;
 }
 option {
-  background: var(--base);
+  background: var(--rail);
 }
 hr {
   border: none;
   border-top: 1px solid var(--line);
-  margin: 22px 0;
+  margin: 20px 0;
+}
+::selection {
+  background: color-mix(in srgb, var(--accent) 40%, transparent);
 }
