@@ -1,0 +1,12 @@
+<resources>
+    <style name="MineuteTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0E1420</item>
+        <item name="android:statusBarColor">#0E1420</item>
+        <item name="android:navigationBarColor">#0E1420</item>
+        <item name="android:colorAccent">#83CAFF</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

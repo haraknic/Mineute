@@ -12,8 +12,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.haraknic.mineute.ios
-        MARKETING_VERSION: "0.5.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "0.6.0"
+        CURRENT_PROJECT_VERSION: "60001"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -24,6 +24,7 @@ targets:
         CFBundleDisplayName: Mineute
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        MineuteVersion: "v0.6.0-alpha.1"
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

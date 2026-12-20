@@ -1,14 +1,11 @@
-name: iOS simulator
+name: iOS
 on:
-  pull_request:
-    paths:
-      - 'ios/**'
-      - '.github/workflows/ios.yml'
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  simulator:
+  device-and-simulator:
     runs-on: macos-15-intel
     timeout-minutes: 20
     defaults:
@@ -37,4 +34,12 @@ jobs:
         with:
           name: Mineute-iOS-Simulator
           path: ios/Mineute-iOS-Simulator.zip
+          if-no-files-found: error
+      - name: Build and verify the unsigned iPhone and iPad device IPA
+        working-directory: .
+        run: bash ios/package-device.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-iOS
+          path: packages/Mineute-unsigned.ipa
           if-no-files-found: error

@@ -7,16 +7,10 @@ struct MineuteApp: App {
     }
 }
 
-private struct Preset: Codable, Identifiable {
-    let name: String
-    let address: String
-    var id: String { address }
-}
-
 struct ConnectView: View {
     @AppStorage("mineute.presets") private var saved = Data()
     @State private var address = ""
-    @State private var name = ""
+    @State private var editedName: String?
     @State private var pending: MineuteHost?
     @State private var session: MineuteHost?
     @FocusState private var editing: Bool
@@ -24,6 +18,10 @@ struct ConnectView: View {
     private var host: MineuteHost? { MineuteHost(address) }
     private var presets: [Preset] {
         (try? JSONDecoder().decode([Preset].self, from: saved)) ?? []
+    }
+    private var selectedPreset: Preset? {
+        guard let host else { return nil }
+        return presets.first { $0.id == host.id }
     }
 
     var body: some View {
@@ -38,6 +36,7 @@ struct ConnectView: View {
                 }
                 Section {
                     TextField("192.168.1.20:9019", text: $address)
+                        .onChange(of: selectedPreset?.id) { _ in editedName = nil }
                         .accessibilityLabel("Host address")
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -68,13 +67,14 @@ struct ConnectView: View {
 
                 Section {
                     HStack {
-                        TextField("Name (optional)", text: $name)
-                        Button("Save preset") {
+                        TextField("Name (optional)", text: Binding(
+                            get: { editedName ?? selectedPreset?.name ?? "" },
+                            set: { editedName = $0 }
+                        ))
+                        Button(selectedPreset == nil ? "Save preset" : "Update preset") {
                             guard let host else { return }
-                            let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                            let preset = Preset(name: String(label.prefix(64)), address: host.id)
-                            store([preset] + presets.filter { $0.id != host.id })
-                            name = ""
+                            store(Preset.saving(host, name: editedName ?? "", in: presets))
+                            editedName = nil
                         }
                         .buttonStyle(.borderless)
                         .disabled(host == nil)
@@ -82,7 +82,7 @@ struct ConnectView: View {
                     ForEach(presets) { preset in
                         Button {
                             address = preset.address
-                            name = preset.name
+                            editedName = nil
                             editing = false
                         } label: {
                             HStack {
@@ -110,7 +110,7 @@ struct ConnectView: View {
             .scrollDismissesKeyboard(.interactively)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Text("v" + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""))
+                    Text(Bundle.main.infoDictionary?["MineuteVersion"] as? String ?? "")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
