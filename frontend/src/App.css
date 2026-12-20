@@ -53,7 +53,6 @@
 .light {
   --enter: cubic-bezier(0, 0, 0, 1);
   --soft: cubic-bezier(0.33, 0, 0.1, 1);
-  --exit: cubic-bezier(1, 0, 1, 1);
 }
 .layout,
 .player {
@@ -99,7 +98,7 @@ header img {
 .version {
   display: block;
   font-weight: 400;
-  color: var(--faint);
+  color: var(--muted);
 }
 footer {
   margin: auto 8px 0;
@@ -163,11 +162,16 @@ aside button.selected:before {
     transform: scaleY(0);
   }
 }
-aside button:focus-visible,
-.cover:focus-visible {
+aside button:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: 1px;
   box-shadow: 0 0 0 1px var(--base);
+}
+/* tiles clip overflow, so the cover ring sits inside */
+.cover:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -4px;
+  box-shadow: inset 0 0 0 4px #0008;
 }
 
 /* Content sits on a layer, like Windows Settings */
@@ -362,7 +366,7 @@ small {
     box-shadow 167ms var(--soft),
     background-color 83ms linear;
 }
-.tile:hover {
+.tile:has(.cover:not(:disabled)):hover {
   transform: translateY(-2px);
   box-shadow: var(--shadow-lift);
   background: var(--card-hover);
@@ -501,7 +505,7 @@ section > label:first-child {
 section > :last-child {
   margin-bottom: 0;
 }
-section > p {
+main section > p {
   font-size: 12px;
   line-height: 16px;
 }
@@ -622,7 +626,7 @@ section > p {
   margin: 20px -24px;
 }
 .tabs {
-  margin: 8px 0 16px;
+  margin: 8px -10px 16px;
   gap: 4px;
 }
 .maps {
@@ -727,7 +731,7 @@ section > p {
 
 @media (prefers-reduced-motion: no-preference) {
   main > * {
-    animation: enter 250ms var(--enter) both;
+    animation: enter 250ms var(--enter) backwards;
   }
   @keyframes enter {
     from {
