@@ -375,64 +375,6 @@ label select {
   touch-action: none;
   user-select: none;
 }
-.windowMenu {
-  position: absolute;
-  top: 38px;
-  left: 0;
-  display: grid;
-  gap: 3px;
-  background: #191b20;
-  padding: 6px;
-  border-radius: 7px;
-  z-index: 5;
-}
-.player small,
-.player strong {
-  pointer-events: none;
-}
-.player strong {
-  z-index: 1;
-}
-.player small,
-.exit,
-.pad {
-  position: absolute;
-  background: #101018ae;
-  color: white;
-  border-radius: 6px;
-  top: 8px;
-  left: 8px;
-  padding: 5px 8px;
-}
-.exit {
-  left: auto;
-  right: 8px;
-  display: flex;
-  gap: 5px;
-  padding: 0;
-}
-.exit button {
-  min-width: 0;
-  font-size: 12px;
-}
-.pad {
-  width: 10.5vmin;
-  height: 10.5vmin;
-  top: auto;
-  left: auto;
-  padding: 0;
-  border-radius: 50%;
-  border: 1px solid #ffffff77;
-  touch-action: none;
-  user-select: none;
-}
-.pad:active {
-  background: #378cde;
-}
-.pad sub {
-  display: block;
-  font-size: 1.6vmin;
-}
 @media (max-width: 900px) {
   .layout {
     grid-template-columns: 68px minmax(0, 1fr);

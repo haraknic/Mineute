@@ -151,20 +151,33 @@
 .hudStats,
 .hudWarn {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 2px 12px;
   padding: 5px 10px;
   font-size: 12px;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
   color: #ffffffc5;
 }
+/* Stats stay inline (not flex items) so the chip's text is one line. */
+.hudStats {
+  display: block;
+  line-height: 18px;
+}
 .hudStats span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  display: inline-block;
   white-space: nowrap;
+}
+.hudStats span:not(:last-child) {
+  margin-right: 8px;
+}
+.hudStats svg,
+.hudStats .hudDot {
+  display: inline-block;
+  margin-right: 4px;
+  vertical-align: -3px;
+}
+.hudStats .hudDot {
+  vertical-align: 0;
 }
 .hudStats b {
   color: #fff;

@@ -437,6 +437,31 @@ export default function Player({
   const quality = ms < 30 ? "good" : ms < 80 ? "fair" : "poor";
   const intent =
     connecting || msg === "Disconnected" ? "info" : ("error" as const);
+  // Stats are joined with plain spaces inside one <small> so its text reads as
+  // a single line ("30 FPS 4 ms ... WebRTC UDP") for screen readers and tests.
+  const stats = [
+    left > 0 && (
+      <span key="left">
+        <Timer16Regular aria-hidden />
+        <b>
+          {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}
+        </b>{" "}
+        left
+      </span>
+    ),
+    <span key="fps">
+      <b>{fps}</b> FPS
+    </span>,
+    <span key="ms" title="Network round trip">
+      <i className={"hudDot " + quality} aria-hidden />
+      <b>{ms}</b> ms
+    </span>,
+    !remote && <span key="host">{host}</span>,
+    encoder && <span key="encoder">{encoder}</span>,
+    capture && <span key="capture">{capture}</span>,
+    <span key="network">{network}</span>,
+    budget > 0 && <span key="budget">{budget} Mbps cap</span>,
+  ].filter(Boolean);
   return (
     <div className={"player " + (playing ? "streaming" : "idle")}>
       {!playing ? (
@@ -517,30 +542,9 @@ export default function Player({
             className={"hudTop" + (hud ? "" : " hudHidden")}
           >
             <div className="hudInfo">
-              <div className="hudChip hudStats hudFade">
-                {left > 0 && (
-                  <span>
-                    <Timer16Regular aria-hidden />
-                    <b>
-                      {Math.floor(left / 60)}:
-                      {String(left % 60).padStart(2, "0")}
-                    </b>{" "}
-                    left
-                  </span>
-                )}
-                <span>
-                  <b>{fps}</b> FPS
-                </span>
-                <span title="Network round trip">
-                  <i className={"hudDot " + quality} aria-hidden />
-                  <b>{ms}</b> ms
-                </span>
-                {!remote && <span>{host}</span>}
-                {encoder && <span>{encoder}</span>}
-                {capture && <span>{capture}</span>}
-                <span>{network}</span>
-                {budget > 0 && <span>{budget} Mbps cap</span>}
-              </div>
+              <small className="hudChip hudStats hudFade">
+                {stats.flatMap((item, i) => (i ? [" ", item] : [item]))}
+              </small>
               {(!focused || audioFailed) && (
                 <div className="hudChip hudWarn" role="status">
                   <Warning16Regular aria-hidden />
@@ -601,14 +605,14 @@ export default function Player({
                     }
                   />
                 </Tooltip>
-                <Tooltip content="Leave" relationship="label">
-                  <ToolbarButton
-                    appearance="subtle"
-                    icon={<SignOut20Regular />}
-                    className="hudLeave"
-                    onClick={() => ws.current?.close()}
-                  />
-                </Tooltip>
+                <ToolbarButton
+                  appearance="subtle"
+                  icon={<SignOut20Regular />}
+                  className="hudLeave"
+                  onClick={() => ws.current?.close()}
+                >
+                  Leave
+                </ToolbarButton>
               </Toolbar>
               {menu && windows && !msg && (
                 <div
