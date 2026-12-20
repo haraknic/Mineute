@@ -52,7 +52,7 @@ func assetName(platform, arch string) string {
 		return "Mineute-Setup.exe"
 	case "linux/amd64":
 		return "Mineute-x86_64.AppImage"
-	case "darwin/arm64":
+	case "darwin/arm64", "darwin/amd64":
 		return "Mineute-macOS.zip"
 	}
 	return ""

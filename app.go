@@ -43,6 +43,7 @@ type Config struct {
 	Playtime                                                int
 	SoftwareAVC                                             bool
 	uploadNV12                                              bool
+	legacyAMF                                               bool
 	systemTransfer                                          bool
 	DisableRTC, DisableAdaptive, MessageKeys, LegacyCapture bool
 	AudioBuffer                                             int

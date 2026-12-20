@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-26]
+        os: [ubuntu-24.04, windows-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -56,7 +56,8 @@ jobs:
           if (!$inventory.Contains('Setup-Mineute.ps1') -or !$inventory.Contains('ViGEmClient.dll')) { throw 'Missing Windows dependencies' }
       - if: runner.os == 'macOS'
         run: |
-          wails build -s
+          wails build -s -platform darwin/universal
+          lipo -verify_arch x86_64 arm64 build/bin/Mineute.app/Contents/MacOS/Mineute
           mkdir packages
           ditto -c -k --keepParent build/bin/Mineute.app packages/Mineute-macOS.zip
       - if: runner.os == 'Linux'

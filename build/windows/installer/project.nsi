@@ -96,7 +96,7 @@ Section
 
     !insertmacro wails.files
     File "..\..\..\scripts\Setup-Mineute.ps1"
-    CreateShortcut "$SMPROGRAMS\Mineute Dependencies.lnk" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -NoExit -File "$INSTDIR\Setup-Mineute.ps1" -Interactive'
+    CreateShortcut "$SMPROGRAMS\Mineute Dependencies.lnk" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -ExecutionPolicy RemoteSigned -File "$INSTDIR\Setup-Mineute.ps1" -Interactive'
     !if /FileExists "..\ViGEmClient.dll"
         File "..\ViGEmClient.dll"
         File "..\ViGEmClient-LICENSE.txt"

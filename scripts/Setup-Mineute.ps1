@@ -2,6 +2,13 @@
 [CmdletBinding()]
 param([switch]$Gamepad, [switch]$Cable, [switch]$CheckOnly, [switch]$Interactive, [switch]$VerifyDownloads)
 $ErrorActionPreference = 'Stop'
+trap {
+    if ($Interactive) {
+        Write-Warning $_.Exception.Message
+        Read-Host 'Setup stopped. Press Enter to close' | Out-Null
+    }
+    break
+}
 if (![Environment]::Is64BitOperatingSystem) { throw 'Mineute requires Windows x64.' }
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 

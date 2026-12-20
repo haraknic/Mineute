@@ -16,6 +16,14 @@ func TestLowDelayOptions(t *testing.T) {
 		}
 	}
 }
+func TestLegacyAMF(t *testing.T) {
+	args := strings.Join(encoderArgs(Config{legacyAMF: true, Bitrate: 12}, nil, "h264_amf"), " ")
+	if strings.Contains(args, "-async_depth") || strings.Contains(args, "-latency ") ||
+		!strings.Contains(args, "-usage ultralowlatency") || !strings.Contains(args, "-flags +low_delay") {
+		t.Fatal(args)
+	}
+}
+
 func TestInvalidAVC(t *testing.T) {
 	for _, data := range [][]byte{nil, []byte("FLV"), append([]byte("FLV\x01\x01\x00\x00\x00\x09\x00\x00\x00\x00"), 9, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0)} {
 		if readAVC(bytes.NewReader(data), func(videoFrame) { t.Fatal("unexpected output") }) {

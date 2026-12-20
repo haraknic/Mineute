@@ -92,7 +92,15 @@ func runHardware(ctx context.Context, c Config, args []string, codec string, out
 			return true
 		}
 	}
-	return ctx.Err() == nil && runEncoder(ctx, c, args, codec, out)
+	if ctx.Err() != nil || runEncoder(ctx, c, args, codec, out) {
+		return true
+	}
+	// FFmpeg 6/7 may lack AMF's async_depth or latency switches.
+	if codec == "h264_amf" && captureMode(c, args, codec) != "WGC · D3D11" && ctx.Err() == nil {
+		c.legacyAMF = true
+		return runEncoder(ctx, c, args, codec, out)
+	}
+	return false
 }
 
 func wgcWindow(args []string) string {
@@ -158,7 +166,10 @@ func encoderArgs(c Config, args []string, codec string) []string {
 	case "h264_qsv":
 		cmd = append(cmd, "-async_depth", "1", "-look_ahead", "0", "-preset", "veryfast")
 	case "h264_amf":
-		cmd = append(cmd, "-usage", "ultralowlatency", "-async_depth", "1", "-quality", "speed", "-latency", "1", "-preanalysis", "0")
+		cmd = append(cmd, "-usage", "ultralowlatency")
+		if !c.legacyAMF {
+			cmd = append(cmd, "-async_depth", "1", "-quality", "speed", "-latency", "1", "-preanalysis", "0")
+		}
 	case "h264_vaapi":
 		cmd = append(cmd, "-async_depth", "1")
 	case "libx264":

@@ -6,7 +6,7 @@ An experimental personal game streamer built with Go, Wails 2, React and Fluent 
 | --- | --- | --- |
 | Windows x64 | FFmpeg with gfxcapture and hwnd support, or gdigrab fallback | Browser or desktop launcher |
 | Linux x64 | X11, Bubblewrap, xdotool and FFmpeg with x11grab | Browser or desktop launcher |
-| macOS Apple silicon | Disabled | Browser or desktop launcher |
+| macOS Intel and Apple silicon | Disabled | Browser or desktop launcher |
 | iOS and Android | Disabled | Mobile browser with touch controls |
 
 ## Runtime setup
