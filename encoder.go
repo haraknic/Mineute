@@ -13,10 +13,10 @@ import (
 )
 
 type videoFrame struct {
-	data, init []byte
-	ready      time.Time
-	capture    string
-	codec      string
+	data    []byte
+	ready   time.Time
+	capture string
+	codec   string
 }
 
 func latest(out chan videoFrame, f videoFrame) {
@@ -36,6 +36,9 @@ func latest(out chan videoFrame, f videoFrame) {
 func encode(ctx context.Context, c Config, args []string, out chan videoFrame) {
 	defer close(out)
 	if wgcWindow(args) != "" && !c.LegacyCapture {
+		if c.SoftwareAVC && !c.GPU && runEncoder(ctx, c, args, "libx264", out) {
+			return
+		}
 		if c.GPU {
 			// Some adapters support hardware H.264 but reject shared BGRA
 			// textures. Keep WGC and retry with system-memory conversion.
@@ -50,7 +53,7 @@ func encode(ctx context.Context, c Config, args []string, out chan videoFrame) {
 					if ctx.Err() != nil {
 						return
 					}
-					if runEncoder(ctx, c, args, codec, out) {
+					if runHardware(ctx, c, args, codec, out) {
 						break hardware
 					}
 				}
@@ -61,12 +64,15 @@ func encode(ctx context.Context, c Config, args []string, out chan videoFrame) {
 		}
 		c.LegacyCapture = true
 	}
+	if c.SoftwareAVC && !c.GPU && runEncoder(ctx, c, args, "libx264", out) {
+		return
+	}
 	if c.GPU {
 		for _, codec := range []string{"h264_nvenc", "h264_qsv", "h264_amf", "h264_vaapi"} {
 			if ctx.Err() != nil {
 				return
 			}
-			if runEncoder(ctx, c, args, codec, out) {
+			if runHardware(ctx, c, args, codec, out) {
 				break
 			}
 		}
@@ -74,6 +80,27 @@ func encode(ctx context.Context, c Config, args []string, out chan videoFrame) {
 	if ctx.Err() == nil {
 		runEncoder(ctx, c, args, "mjpeg", out)
 	}
+}
+
+func runHardware(ctx context.Context, c Config, args []string, codec string, out chan videoFrame) bool {
+	// For software-converted Windows frames, provide a D3D11 surface so
+	// AMF can enforce its one-surface queue limit even on integrated GPUs.
+	if codec == "h264_amf" && wgcWindow(args) != "" && (c.LegacyCapture || c.systemTransfer) {
+		upload := c
+		upload.uploadNV12 = true
+		if runEncoder(ctx, upload, args, codec, out) {
+			return true
+		}
+	}
+	if ctx.Err() != nil || runEncoder(ctx, c, args, codec, out) {
+		return true
+	}
+	// FFmpeg 6/7 may lack AMF's async_depth or latency switches.
+	if codec == "h264_amf" && captureMode(c, args, codec) != "WGC · D3D11" && ctx.Err() == nil {
+		c.legacyAMF = true
+		return runEncoder(ctx, c, args, codec, out)
+	}
+	return false
 }
 
 func wgcWindow(args []string) string {
@@ -104,6 +131,10 @@ func encoderArgs(c Config, args []string, codec string) []string {
 	}
 	vf := fmt.Sprintf("scale=w='trunc(min(%d,iw)/2)*2':h=-2:flags=fast_bilinear", width)
 	cmd := []string{"-hide_banner", "-loglevel", "error", "-nostdin"}
+	if c.uploadNV12 {
+		cmd = append(cmd, "-init_hw_device", "d3d11va=mineute", "-filter_hw_device", "mineute")
+		vf += ",format=nv12,hwupload"
+	}
 	if codec == "h264_vaapi" {
 		cmd = append(cmd, "-vaapi_device", "/dev/dri/renderD128")
 		vf += ",format=nv12,hwupload"
@@ -127,21 +158,28 @@ func encoderArgs(c Config, args []string, codec string) []string {
 		if q == 0 {
 			q = 6
 		}
-		return append(cmd, "-threads", "2", "-q:v", fmt.Sprint(q), "-f", "image2pipe", "pipe:1")
+		return append(cmd, "-threads", "2", "-thread_type", "slice", "-q:v", fmt.Sprint(q), "-f", "image2pipe", "pipe:1")
 	}
 	switch codec {
 	case "h264_nvenc":
-		cmd = append(cmd, "-preset", "p1", "-tune", "ull", "-zerolatency", "1")
+		cmd = append(cmd, "-preset", "p1", "-tune", "ull", "-zerolatency", "1", "-delay", "0", "-rc-lookahead", "0")
 	case "h264_qsv":
-		cmd = append(cmd, "-async_depth", "1", "-look_ahead", "0")
+		cmd = append(cmd, "-async_depth", "1", "-look_ahead", "0", "-preset", "veryfast")
 	case "h264_amf":
 		cmd = append(cmd, "-usage", "ultralowlatency")
+		if !c.legacyAMF {
+			cmd = append(cmd, "-async_depth", "1", "-quality", "speed", "-latency", "1", "-preanalysis", "0")
+		}
+	case "h264_vaapi":
+		cmd = append(cmd, "-async_depth", "1")
+	case "libx264":
+		cmd = append(cmd, "-preset", "ultrafast", "-tune", "zerolatency")
 	}
-	if !direct && codec != "h264_vaapi" {
+	if !direct && !c.uploadNV12 && codec != "h264_vaapi" {
 		cmd = append(cmd, "-pix_fmt", "nv12")
 	}
-	// Every fragment must remain decodable if the previous one was dropped.
-	return append(cmd, "-g", "1", "-bf", "0", "-b:v", fmt.Sprint(c.Bitrate)+"M", "-movflags", "+frag_every_frame+empty_moov+default_base_moof", "-f", "mp4", "pipe:1")
+	// Every frame must remain decodable if the previous one was dropped.
+	return append(cmd, "-g", "1", "-bf", "0", "-b:v", fmt.Sprint(c.Bitrate)+"M", "-flags", "+low_delay", "-flvflags", "no_duration_filesize", "-f", "flv", "pipe:1")
 }
 
 func runEncoder(ctx context.Context, c Config, args []string, codec string, out chan videoFrame) bool {
@@ -162,7 +200,18 @@ func runEncoder(ctx context.Context, c Config, args []string, codec string, out 
 		sent := false
 		scan := bufio.NewScanner(pipe)
 		scan.Buffer(nil, 8<<20)
-		scan.Split(splitJPEG)
+		// Skip bytes already scanned, keeping one byte for a split EOI marker.
+		offset := 0
+		scan.Split(func(b []byte, eof bool) (int, []byte, error) {
+			n, _, err := splitJPEG(b[offset:], eof)
+			if n == 0 {
+				offset = max(0, len(b)-1)
+				return 0, nil, err
+			}
+			n += offset
+			offset = 0
+			return n, b[:n], err
+		})
 		for scan.Scan() {
 			sent = true
 			timeout.Stop()
@@ -170,68 +219,71 @@ func runEncoder(ctx context.Context, c Config, args []string, codec string, out 
 		}
 		return sent
 	}
-	return fragments(pipe, func(f videoFrame) { timeout.Stop(); f.capture = mode; f.codec = codec; latest(out, f) })
+	return readAVC(pipe, func(f videoFrame) { timeout.Stop(); f.capture = mode; f.codec = codec; latest(out, f) })
 }
 
-// Retain initialization separately so dropping an early frame never loses it.
-func fragments(r io.Reader, emit func(videoFrame)) bool {
-	var init, part []byte
+// Single-track FLV provides a length immediately for each encoded packet.
+// Keep only the AVC configuration and sample in Mineute's existing wire format.
+func readAVC(r io.Reader, emit func(videoFrame)) bool {
+	var header [13]byte
+	if _, err := io.ReadFull(r, header[:]); err != nil || string(header[:4]) != "FLV\x01" || binary.BigEndian.Uint32(header[5:]) != 9 {
+		return false
+	}
+	var config []byte
 	sent := false
+	var tag [11]byte
+	var prev [4]byte
 	for {
-		var header [8]byte
-		if _, err := io.ReadFull(r, header[:]); err != nil {
+		if _, err := io.ReadFull(r, tag[:]); err != nil {
 			return sent
 		}
-		n := int(binary.BigEndian.Uint32(header[:4]))
-		if n < 8 || n+len(part) > 8<<20 {
+		n := int(binary.BigEndian.Uint32(tag[:4]) & 0xffffff)
+		if n > 8<<20 {
 			return sent
 		}
-		box := make([]byte, n)
-		copy(box, header[:])
-		if _, err := io.ReadFull(r, box[8:]); err != nil {
-			return sent
-		}
-		part = append(part, box...)
-		switch string(header[4:]) {
-		case "moov":
-			init = part
-			part = nil
-		case "mdat":
-			if len(init) == 0 {
+		var frame []byte
+		if tag[0] != 9 {
+			if _, err := io.CopyN(io.Discard, r, int64(n)); err != nil {
 				return sent
 			}
-			emit(videoFrame{init: init, data: part})
+		} else {
+			var avc [5]byte
+			if n < 5 {
+				return sent
+			}
+			if _, err := io.ReadFull(r, avc[:]); err != nil || avc[0] != 0x17 {
+				return sent
+			}
+			switch avc[1] {
+			case 0:
+				if n-5 < 7 || n-5 > 65535 {
+					return sent
+				}
+				config = make([]byte, n-5)
+				if _, err := io.ReadFull(r, config); err != nil || config[0] != 1 || config[4]&3 != 3 {
+					return sent
+				}
+			case 1:
+				if len(config) == 0 || n <= 5 || n-5+len(config)+3 > 8<<20 {
+					return sent
+				}
+				frame = make([]byte, 3+len(config)+n-5)
+				frame[0] = 2
+				binary.BigEndian.PutUint16(frame[1:], uint16(len(config)))
+				copy(frame[3:], config)
+				if _, err := io.ReadFull(r, frame[3+len(config):]); err != nil {
+					return sent
+				}
+			default:
+				return sent
+			}
+		}
+		if _, err := io.ReadFull(r, prev[:]); err != nil || binary.BigEndian.Uint32(prev[:]) != uint32(n+11) {
+			return sent
+		}
+		if frame != nil {
+			emit(videoFrame{data: frame})
 			sent = true
-			part = nil
 		}
 	}
-}
-
-// Only the AVC decoder configuration and the compressed access unit travel
-// over the wire. FFmpeg's container is used locally for packet boundaries.
-func accessUnit(f videoFrame) []byte {
-	at := bytes.Index(f.init, []byte("avcC"))
-	if at < 4 {
-		return nil
-	}
-	n := int(binary.BigEndian.Uint32(f.init[at-4:])) - 8
-	if n < 7 || n > 65535 || at+4+n > len(f.init) {
-		return nil
-	}
-	for b := f.data; len(b) >= 8; {
-		size := int(binary.BigEndian.Uint32(b))
-		if size < 8 || size > len(b) {
-			return nil
-		}
-		if string(b[4:8]) == "mdat" {
-			out := make([]byte, 3+n+size-8)
-			out[0] = 2
-			binary.BigEndian.PutUint16(out[1:], uint16(n))
-			copy(out[3:], f.init[at+4:at+4+n])
-			copy(out[3+n:], b[8:size])
-			return out
-		}
-		b = b[size:]
-	}
-	return nil
 }

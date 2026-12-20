@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-15]
+        os: [ubuntu-24.04, windows-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -51,15 +51,20 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           New-Item -ItemType Directory packages
           Copy-Item build/bin/*installer.exe packages/Mineute-Setup.exe
+          Copy-Item scripts/Setup-Mineute.ps1 packages/
+          $inventory = 7z l packages/Mineute-Setup.exe | Out-String
+          if (!$inventory.Contains('Setup-Mineute.ps1') -or !$inventory.Contains('ViGEmClient.dll')) { throw 'Missing Windows dependencies' }
       - if: runner.os == 'macOS'
         run: |
-          wails build -s
+          wails build -s -platform darwin/universal
+          lipo build/bin/Mineute.app/Contents/MacOS/Mineute -verify_arch x86_64 arm64
           mkdir packages
           ditto -c -k --keepParent build/bin/Mineute.app packages/Mineute-macOS.zip
       - if: runner.os == 'Linux'
         run: |
           xvfb-run -a wails build -s -tags webkit2_41
           mkdir AppDir packages
+          cp scripts/setup-mineute.sh packages/
           cp build/bin/Mineute AppDir/AppRun
           cp build/appicon.png AppDir/mineute.png
           printf '[Desktop Entry]\nName=Mineute\nType=Application\nExec=AppRun\nIcon=mineute\nCategories=Game;\n' > AppDir/mineute.desktop

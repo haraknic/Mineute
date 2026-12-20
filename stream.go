@@ -128,7 +128,7 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 	var negotiated, answered bool
 
 	ceiling := s.Bitrate
-	if !s.GPU {
+	if !s.GPU && !s.SoftwareAVC {
 		ceiling = max(ceiling, 80)
 	}
 	rate := rateControl{rate: ceiling, ceiling: ceiling}
@@ -234,7 +234,8 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 		outstanding.Store(0)
 		cfg := s.Config
 		cfg.GPU = cfg.GPU && canGPU.Load()
-		if cfg.GPU && !s.DisableAdaptive {
+		cfg.SoftwareAVC = cfg.SoftwareAVC && canGPU.Load()
+		if (cfg.GPU || cfg.SoftwareAVC) && !s.DisableAdaptive {
 			cfg.Bitrate = min(cfg.Bitrate, rate.rate)
 		}
 		frames = make(chan videoFrame, 1)
@@ -418,14 +419,6 @@ func (a *App) join(s *session, game *gameProcess, ip string, w http.ResponseWrit
 				}
 			}
 			data := frame.data
-			if codec != "mjpeg" {
-				data = accessUnit(frame)
-				if len(data) == 0 {
-					canGPU.Store(false)
-					startCapture()
-					continue
-				}
-			}
 			if !s.DisableAdaptive && !rate.allow(time.Now(), len(data)) {
 				continue
 			}

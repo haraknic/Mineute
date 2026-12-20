@@ -6,7 +6,7 @@ jobs:
   test:
     strategy:
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-15]
+        os: [ubuntu-24.04, windows-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -17,6 +17,14 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev xvfb xauth libasound2-dev libx11-dev libxrandr-dev libxcursor-dev libxinerama-dev libxi-dev libgl1-mesa-dev libxxf86vm-dev ffmpeg
       - if: runner.os == 'Linux'
         run: xvfb-run -a go test -v -race -tags webkit2_41 ./...
+      - if: runner.os == 'Linux'
+        run: |
+          bash scripts/setup-mineute.sh
+          bash scripts/setup-mineute.sh --gamepad --check
+          command -v ffmpeg xdotool bwrap
+      - if: runner.os == 'Windows'
+        shell: powershell
+        run: ./scripts/Setup-Mineute.ps1 -CheckOnly
       - if: runner.os != 'Linux'
         run: go test -v -race -tags webkit2_41 ./...
       - run: go vet -tags webkit2_41 ./...

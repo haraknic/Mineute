@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"strings"
 	"testing"
@@ -61,16 +60,6 @@ func TestLatestFrame(t *testing.T) {
 	}
 	if (<-q).data[0] != 99 {
 		t.Fatal("stale frame")
-	}
-}
-func TestFragments(t *testing.T) {
-	stream := "\x00\x00\x00\x08ftyp\x00\x00\x00\x08moov\x00\x00\x00\x08moof\x00\x00\x00\x08mdat"
-	var got videoFrame
-	if !fragments(bytes.NewBufferString(stream), func(f videoFrame) { got = f }) || len(got.init) != 16 || len(got.data) != 16 {
-		t.Fatal(got)
-	}
-	if fragments(strings.NewReader("\xff\xff\xff\xffmdat"), func(videoFrame) { t.Fatal("oversize") }) {
-		t.Fatal("invalid length")
 	}
 }
 func TestCPUDefault(t *testing.T) {

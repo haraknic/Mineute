@@ -60,56 +60,52 @@ func (r *reassembly) add(p []byte) []byte {
 	return frame
 }
 
-// Convert independently decodable AVC samples to Annex B for the FFmpeg pipe.
-func annexB(data []byte) []byte {
-	if len(data) < 10 {
+// Frame lengths let FFmpeg finish decoding without waiting for another start code.
+type decoderStream struct {
+	config []byte
+	stamp  uint32
+}
+
+func (s *decoderStream) packet(p []byte) []byte {
+	if len(p) < 10 || p[0] != 2 || len(p) > 8<<20 {
 		return nil
 	}
-	n := int(binary.BigEndian.Uint16(data[1:]))
-	if n < 7 || 3+n >= len(data) {
+	n := int(binary.BigEndian.Uint16(p[1:]))
+	if n < 7 || 3+n >= len(p) {
 		return nil
 	}
-	conf, body := data[3:3+n], data[3+n:]
-	if conf[4]&3 != 3 {
+	conf, body := p[3:3+n], p[3+n:]
+	if conf[0] != 1 || conf[4]&3 != 3 {
 		return nil
 	}
-	out := []byte{0, 0, 0, 1, 9, 240}
-	take := func(src []byte, k int) []byte {
-		out = append(out, 0, 0, 0, 1)
-		out = append(out, src[:k]...)
-		return src[k:]
-	}
-	conf = conf[5:]
-	for range 2 {
-		if len(conf) < 1 {
+	for rest := body; len(rest) > 0; {
+		if len(rest) < 4 {
 			return nil
 		}
-		count := conf[0] & 31
-		conf = conf[1:]
-		for range count {
-			if len(conf) < 2 {
-				return nil
-			}
-			size := int(binary.BigEndian.Uint16(conf))
-			conf = conf[2:]
-			if size > len(conf) {
-				return nil
-			}
-			conf = take(conf, size)
-		}
-	}
-	for len(body) > 0 {
-		if len(body) < 4 {
+		size := int(binary.BigEndian.Uint32(rest))
+		if size <= 0 || size > len(rest)-4 {
 			return nil
 		}
-		size := int(binary.BigEndian.Uint32(body))
-		body = body[4:]
-		if size <= 0 || size > len(body) {
-			return nil
-		}
-		body = take(body, size)
+		rest = rest[4+size:]
 	}
-	return out
+	b := make([]byte, 0, len(p)+64)
+	if s.config == nil {
+		b = append(b, 'F', 'L', 'V', 1, 1, 0, 0, 0, 9, 0, 0, 0, 0)
+	}
+	tag := func(kind byte, payload []byte) {
+		m := len(payload) + 5
+		b = append(b, 9, byte(m>>16), byte(m>>8), byte(m), byte(s.stamp>>16), byte(s.stamp>>8), byte(s.stamp), byte(s.stamp>>24), 0, 0, 0, 0x17, kind, 0, 0, 0)
+		b = append(b, payload...)
+		b = binary.BigEndian.AppendUint32(b, uint32(11+m))
+	}
+	if !bytes.Equal(s.config, conf) {
+		s.config = bytes.Clone(conf)
+		tag(0, conf)
+	}
+	tag(1, body)
+	// Decoder runs unpaced. Only monotonic ordering matters here.
+	s.stamp += 10
+	return b
 }
 
 type decoded struct {
@@ -128,6 +124,7 @@ func latestDecoded(dst chan decoded, im image.Image) {
 	}
 }
 func decodeNative(ctx context.Context, in chan []byte, out chan decoded, failed chan struct{}) {
+	var stream decoderStream
 	var pipe io.WriteCloser
 	var cmd *exec.Cmd
 	var stopped chan struct{}
@@ -174,13 +171,13 @@ func decodeNative(ctx context.Context, in chan []byte, out chan decoded, failed 
 			if broken {
 				continue
 			}
-			b := annexB(data)
+			b := stream.packet(data)
 			if b == nil {
 				fallback()
 				continue
 			}
 			if pipe == nil {
-				cmd = exec.CommandContext(ctx, "ffmpeg", "-loglevel", "error", "-probesize", "32", "-analyzeduration", "0", "-flags", "low_delay", "-threads", "1", "-f", "h264", "-i", "pipe:0", "-an", "-fps_mode", "passthrough", "-c:v", "bmp", "-threads", "1", "-flush_packets", "1", "-f", "image2pipe", "pipe:1")
+				cmd = exec.CommandContext(ctx, "ffmpeg", "-loglevel", "error", "-probesize", "32", "-analyzeduration", "1", "-fpsprobesize", "0", "-flags", "low_delay", "-threads", "1", "-f", "flv", "-i", "pipe:0", "-an", "-fps_mode", "passthrough", "-c:v", "bmp", "-threads", "1", "-flush_packets", "1", "-f", "image2pipe", "pipe:1")
 				quiet(cmd)
 				var err error
 				pipe, err = cmd.StdinPipe()
@@ -196,6 +193,7 @@ func decodeNative(ctx context.Context, in chan []byte, out chan decoded, failed 
 				stopped = make(chan struct{})
 				go func(done chan struct{}) {
 					defer close(done)
+					defer frames.Close()
 					for {
 						im, e := readBitmap(frames)
 						if e != nil {

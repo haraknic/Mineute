@@ -33,8 +33,10 @@ func TestNativePackets(t *testing.T) {
 		t.Fatal("out of order")
 	}
 	sample := []byte{2, 0, 7, 1, 0, 0, 0, 255, 224, 0, 0, 0, 0, 1, 65}
-	if !bytes.HasSuffix(annexB(sample), []byte{0, 0, 0, 1, 65}) || annexB(sample[:14]) != nil {
-		t.Fatal("AVC conversion")
+	var stream decoderStream
+	var got videoFrame
+	if !readAVC(bytes.NewReader(stream.packet(sample)), func(f videoFrame) { got = f }) || !bytes.Equal(got.data, sample) || stream.packet(sample[:14]) != nil {
+		t.Fatal("AVC packet roundtrip")
 	}
 }
 func TestNativeWindow(t *testing.T) {
