@@ -41,9 +41,11 @@ check_value "$info" CFBundleIdentifier com.haraknic.mineute.ios
 check_value "$info" CFBundlePackageType APPL
 check_value "$info" CFBundleSupportedPlatforms.0 iPhoneOS
 check_value "$info" DTPlatformName iphoneos
-check_value "$info" CFBundleShortVersionString 0.6.0
+version="$(tr -d '\r\n' < VERSION)"
+marketing="${version#v}"
+check_value "$info" CFBundleShortVersionString "${marketing%%-*}"
 check_value "$info" CFBundleVersion 60001
-check_value "$info" MineuteVersion v0.6.0-alpha.1
+check_value "$info" MineuteVersion "$version"
 check_value "$privacy" NSPrivacyAccessedAPITypes.0.NSPrivacyAccessedAPIType NSPrivacyAccessedAPICategoryUserDefaults
 check_value "$privacy" NSPrivacyAccessedAPITypes.0.NSPrivacyAccessedAPITypeReasons.0 CA92.1
 xcrun lipo "$app/Mineute" -verify_arch arm64
