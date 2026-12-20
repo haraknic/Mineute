@@ -194,7 +194,7 @@ try {
   });
   await desktop.goto("http://127.0.0.1:4173");
   await desktop
-    .getByText("Restart Mineute to Apply Update v0.3.0-alpha.2?")
+    .getByText("Restart to install v0.3.0-alpha.2?")
     .waitFor({ timeout: 5000 });
   await desktop.getByRole("button", { name: "Later" }).click();
   await desktop.getByRole("button", { name: "Settings" }).click();
