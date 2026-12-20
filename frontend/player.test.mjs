@@ -114,7 +114,7 @@ try {
   await page.keyboard.press("w");
   await until(() => input.includes("1") && input.includes("0"));
   await page.getByRole("button", { name: "Window", exact: true }).click();
-  await page.getByRole("button", { name: "Maximize" }).click();
+  await page.getByRole("menuitem", { name: "Maximize" }).click();
   await until(() => input.includes('{"Window":"maximize"}'));
   const events = input
     .filter((m) => m.startsWith("{"))

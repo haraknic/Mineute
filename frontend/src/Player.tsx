@@ -3,8 +3,42 @@ import { soundQueue } from "./sound";
 import { playback } from "./video";
 import { gamePointer } from "./pointer";
 import { useState, useRef, useEffect } from "react";
-import { Button } from "@fluentui/react-components";
+import {
+  Button,
+  FluentProvider,
+  MessageBar,
+  MessageBarBody,
+  Toolbar,
+  ToolbarButton,
+  Tooltip,
+  webDarkTheme,
+} from "@fluentui/react-components";
+import {
+  Desktop20Regular,
+  FullScreenMaximize20Regular,
+  FullScreenMinimize20Regular,
+  Globe20Regular,
+  HandDraw20Regular,
+  Maximize16Regular,
+  SignOut20Regular,
+  SquareMultiple16Regular,
+  Subtract16Regular,
+  Target16Regular,
+  Timer16Regular,
+  Warning16Regular,
+  Window20Regular,
+} from "@fluentui/react-icons";
+import "./Player.css";
 export const labels = ["↑", "←", "↓", "→", "A", "B", "X", "Y"];
+const padNames = ["Up", "Left", "Down", "Right", "A", "B", "X", "Y"];
+const windowActions = [
+  ["Focus", Target16Regular],
+  ["Minimize", Subtract16Regular],
+  ["Maximize", Maximize16Regular],
+  ["Restore", SquareMultiple16Regular],
+] as const;
+// Hide the stream overlay after this long without pointer activity.
+const hudDelay = 3000;
 export function ordinal(n: number) {
   return (
     n +
@@ -38,6 +72,11 @@ export default function Player({
   const [left, remaining] = useState(0);
   const [audioFailed, setAudioFailed] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [hud, showHud] = useState(true),
+    [fullscreen, setFullscreen] = useState(!!document.fullscreenElement);
+  const hudRef = useRef<HTMLDivElement>(null),
+    menuRef = useRef<HTMLDivElement>(null),
+    windowButton = useRef<HTMLButtonElement>(null);
   function send(event: object) {
     const c = ws.current;
     if (c?.readyState === 1) c.send(JSON.stringify(event));
@@ -319,109 +358,314 @@ export default function Player({
       message(error || "Disconnected");
     };
   }
+  const streaming = playing && !msg;
+  useEffect(() => {
+    const sync = () => setFullscreen(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+  // Fade the overlay out while the stream plays and nobody is pointing at it.
+  // Listeners are passive and only touch React state when visibility changes.
+  useEffect(() => {
+    showHud(true);
+    if (!streaming || menu) return;
+    let last = performance.now(),
+      timer = 0;
+    function check() {
+      const bar = hudRef.current;
+      if (bar?.matches(":hover") || bar?.querySelector(":focus-visible"))
+        last = performance.now();
+      const idle = performance.now() - last;
+      if (idle < hudDelay) {
+        timer = window.setTimeout(check, hudDelay - idle);
+        return;
+      }
+      timer = 0;
+      showHud(false);
+    }
+    function wake(e: Event) {
+      if (e.target instanceof Element && e.target.closest(".touchPad")) return;
+      last = performance.now();
+      showHud(true);
+      if (!timer) timer = window.setTimeout(check, hudDelay);
+    }
+    timer = window.setTimeout(check, hudDelay);
+    const options = { capture: true, passive: true };
+    window.addEventListener("pointermove", wake, options);
+    window.addEventListener("pointerdown", wake, options);
+    window.addEventListener("focusin", wake, options);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("pointermove", wake, options);
+      window.removeEventListener("pointerdown", wake, options);
+      window.removeEventListener("focusin", wake, options);
+    };
+  }, [streaming, menu]);
+  useEffect(() => {
+    if (!menu) return;
+    menuRef.current?.querySelector("button")?.focus();
+    function outside(e: Event) {
+      const target = e.target as Node;
+      if (
+        !menuRef.current?.contains(target) &&
+        !windowButton.current?.contains(target)
+      )
+        setMenu(false);
+    }
+    document.addEventListener("pointerdown", outside, true);
+    return () => document.removeEventListener("pointerdown", outside, true);
+  }, [menu]);
+  function closeMenu() {
+    setMenu(false);
+    windowButton.current?.focus();
+  }
+  function menuKey(e: React.KeyboardEvent<HTMLDivElement>) {
+    const items = Array.from(
+      e.currentTarget.querySelectorAll<HTMLButtonElement>("[role=menuitem]"),
+    );
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    const move = {
+      ArrowDown: at + 1,
+      ArrowUp: at - 1,
+      Home: 0,
+      End: items.length - 1,
+    }[e.key];
+    if (e.key === "Escape" || e.key === "Tab") closeMenu();
+    else if (move !== undefined)
+      items[(move + items.length) % items.length]?.focus();
+  }
+  const quality = ms < 30 ? "good" : ms < 80 ? "fair" : "poor";
+  const intent =
+    connecting || msg === "Disconnected" ? "info" : ("error" as const);
+  // Stats are joined with plain spaces inside one <small> so its text reads as
+  // a single line ("30 FPS 4 ms ... WebRTC UDP") for screen readers and tests.
+  const stats = [
+    left > 0 && (
+      <span key="left">
+        <Timer16Regular aria-hidden />
+        <b>
+          {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}
+        </b>{" "}
+        left
+      </span>
+    ),
+    <span key="fps">
+      <b>{fps}</b> FPS
+    </span>,
+    <span key="ms" title="Network round trip">
+      <i className={"hudDot " + quality} aria-hidden />
+      <b>{ms}</b> ms
+    </span>,
+    !remote && <span key="host">{host}</span>,
+    encoder && <span key="encoder">{encoder}</span>,
+    capture && <span key="capture">{capture}</span>,
+    <span key="network">{network}</span>,
+    budget > 0 && <span key="budget">{budget} Mbps cap</span>,
+  ].filter(Boolean);
   return (
-    <div className="player">
+    <div className={"player " + (playing ? "streaming" : "idle")}>
       {!playing ? (
-        <section>
-          <h1>
-            Connect to a <em>Mineute</em>
-          </h1>
-          {remote ? (
-            <>
-              <p>
-                The host can see and log your IP address for monitoring. Only
-                connect to a host you trust.
-              </p>
-              <input
-                type="password"
-                placeholder="Host password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-            </>
-          ) : (
-            <p>Play over your local network at {host}</p>
-          )}
-          <p>{msg}</p>
-          {back && (
-            <Button disabled={connecting} onClick={back}>
-              Back
-            </Button>
-          )}{" "}
-          <Button disabled={connecting} appearance="primary" onClick={join}>
-            {remote ? "I trust this host · Connect" : "Connect"}
-          </Button>
+        <section className="connectCard" aria-labelledby="connect-title">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!connecting) join();
+            }}
+          >
+            <div className="connectBrand">
+              <img src="/mineute.svg" alt="" width={20} height={20} />
+              Mineute
+            </div>
+            <h1 id="connect-title">
+              Connect to a <em>Mineute</em>
+            </h1>
+            <div className="connectHost">
+              <span className="connectHostIcon" aria-hidden>
+                {remote ? <Globe20Regular /> : <Desktop20Regular />}
+              </span>
+              <span>
+                <b>{host}</b>
+                <span className="connectMeta">
+                  {remote
+                    ? "Over the internet · Encrypted with HTTPS"
+                    : "Local network"}
+                </span>
+              </span>
+            </div>
+            {remote ? (
+              <>
+                <p>
+                  The host can see and log your IP address for monitoring. Only
+                  connect to a host you trust.
+                </p>
+                <label className="connectField">
+                  Host password
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    autoFocus
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                </label>
+              </>
+            ) : (
+              <p>Play a game running on that PC from this device.</p>
+            )}
+            {msg && (
+              <MessageBar intent={intent} layout="multiline">
+                <MessageBarBody>{msg}</MessageBarBody>
+              </MessageBar>
+            )}
+            <div className="connectActions">
+              {back && (
+                <Button type="button" disabled={connecting} onClick={back}>
+                  Back
+                </Button>
+              )}
+              <Button type="submit" disabled={connecting} appearance="primary">
+                {remote ? "I trust this host · Connect" : "Connect"}
+              </Button>
+            </div>
+          </form>
         </section>
       ) : (
         <>
           <canvas ref={view} {...(mouse ? pointer.events : {})} />
-
-          <strong>{msg}</strong>
-          <small>
-            {left > 0 &&
-              Math.floor(left / 60) +
-                ":" +
-                String(left % 60).padStart(2, "0") +
-                " left · "}
-            {fps} FPS · {remote ? "" : host + " · "}
-            {ms} ms · {encoder} · {capture} · {network}{" "}
-            {budget > 0 && " · " + budget + " Mbps cap"}
-            {!focused && (
-              <div>Focus the game on your host for keyboard input</div>
-            )}
-            {audioFailed ? " · Audio capture failed" : ""}
-          </small>
-          <div className="exit">
-            {windows && !msg && (
-              <>
-                <Button onClick={() => setMenu(!menu)}>Window</Button>
-                {menu && (
-                  <div className="windowMenu">
-                    {["Focus", "Minimize", "Maximize", "Restore"].map(
-                      (action) => (
-                        <Button
-                          key={action}
-                          onClick={() => {
-                            send({ Window: action.toLowerCase() });
-                            setMenu(false);
-                          }}
-                        >
-                          {action}
-                        </Button>
-                      ),
-                    )}
-                  </div>
+          {msg && (
+            <strong className="hudMessage" role="status">
+              {msg}
+            </strong>
+          )}
+          <FluentProvider
+            theme={webDarkTheme}
+            className={"hudTop" + (hud ? "" : " hudHidden")}
+          >
+            <div className="hudInfo">
+              <small className="hudChip hudStats hudFade">
+                {stats.flatMap((item, i) => (i ? [" ", item] : [item]))}
+              </small>
+              {(!focused || audioFailed) && (
+                <div className="hudChip hudWarn" role="status">
+                  <Warning16Regular aria-hidden />
+                  <span>
+                    {!focused &&
+                      "Focus the game on your host for keyboard input"}
+                    {!focused && audioFailed && ". "}
+                    {audioFailed && "Audio capture failed"}
+                  </span>
+                </div>
+              )}
+            </div>
+            <div className="hudControls hudFade" ref={hudRef}>
+              <Toolbar className="hudChip hudBar" aria-label="Stream controls">
+                {windows && !msg && (
+                  <Tooltip content="Window" relationship="label">
+                    <ToolbarButton
+                      ref={windowButton}
+                      appearance="subtle"
+                      icon={<Window20Regular />}
+                      aria-haspopup="menu"
+                      aria-expanded={menu}
+                      onClick={() => setMenu(!menu)}
+                    />
+                  </Tooltip>
                 )}
-              </>
-            )}
-            <Button onClick={() => showTouch(!touch)}>Touch</Button>
-            <Button
-              onClick={() =>
-                document.fullscreenElement
-                  ? document.exitFullscreen()
-                  : document.documentElement.requestFullscreen?.()
-              }
-            >
-              Fullscreen
-            </Button>
-            <Button onClick={() => ws.current?.close()}>Leave</Button>
-          </div>
+                <Tooltip
+                  content={
+                    touch ? "Hide touch controls" : "Show touch controls"
+                  }
+                  relationship="label"
+                >
+                  <ToolbarButton
+                    appearance="subtle"
+                    icon={<HandDraw20Regular />}
+                    aria-pressed={touch}
+                    className={touch ? "hudOn" : undefined}
+                    onClick={() => showTouch(!touch)}
+                  />
+                </Tooltip>
+                <Tooltip
+                  content={fullscreen ? "Exit full screen" : "Full screen"}
+                  relationship="label"
+                >
+                  <ToolbarButton
+                    appearance="subtle"
+                    icon={
+                      fullscreen ? (
+                        <FullScreenMinimize20Regular />
+                      ) : (
+                        <FullScreenMaximize20Regular />
+                      )
+                    }
+                    onClick={() =>
+                      document.fullscreenElement
+                        ? document.exitFullscreen()
+                        : document.documentElement.requestFullscreen?.()
+                    }
+                  />
+                </Tooltip>
+                <ToolbarButton
+                  appearance="subtle"
+                  icon={<SignOut20Regular />}
+                  className="hudLeave"
+                  onClick={() => ws.current?.close()}
+                >
+                  Leave
+                </ToolbarButton>
+              </Toolbar>
+              {menu && windows && !msg && (
+                <div
+                  className="hudChip hudMenu"
+                  role="menu"
+                  aria-label="Window"
+                  ref={menuRef}
+                  onKeyDown={menuKey}
+                >
+                  {windowActions.map(([action, Icon]) => (
+                    <Button
+                      key={action}
+                      role="menuitem"
+                      appearance="subtle"
+                      icon={<Icon />}
+                      onClick={() => {
+                        send({ Window: action.toLowerCase() });
+                        closeMenu();
+                      }}
+                    >
+                      {action}
+                    </Button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </FluentProvider>
           {!msg &&
             touch &&
             labels.map((l, i) => (
               <button
                 key={i}
-                className={"pad p" + i}
+                className={"touchPad p" + i}
+                aria-label={padNames[i] + (keys[i] ? " (" + keys[i] + ")" : "")}
                 style={{
                   [i < 4 ? "left" : "right"]:
-                    [12, 2, 12, 22, 12, 2, 22, 12][i] + "vmin",
-                  bottom: [22, 12, 2, 12, 2, 12, 12, 22][i] + "vmin",
+                    "calc(var(--pad) * " +
+                    [12, 2, 12, 22, 12, 2, 22, 12][i] +
+                    " + var(--pad-x))",
+                  bottom:
+                    "calc(var(--pad) * " +
+                    [22, 12, 2, 12, 2, 12, 12, 22][i] +
+                    " + var(--pad-y))",
                 }}
                 onPointerDown={(e) => {
                   e.currentTarget.setPointerCapture(e.pointerId);
+                  e.currentTarget.dataset.down = "";
                   bits.current |= 1 << i;
                 }}
-                onLostPointerCapture={() => (bits.current &= ~(1 << i))}
+                onLostPointerCapture={(e) => {
+                  delete e.currentTarget.dataset.down;
+                  bits.current &= ~(1 << i);
+                }}
               >
                 {l}
                 <sub>{keys[i]}</sub>
