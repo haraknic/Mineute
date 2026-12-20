@@ -365,6 +365,21 @@ func (g *gameView) Layout(w, h int) (int, int) {
 	}
 	return max(w, 1), max(h, 1)
 }
+
+// FFmpeg's 24-bit bitmaps decode to tightly packed, premultiplied RGBA.
+// Reuse that backing array for the upload. JPEG and padded rows need conversion.
+func (g *gameView) uploadPixels(src image.Image) []byte {
+	b := src.Bounds()
+	if rgba, ok := src.(*image.RGBA); ok && rgba.Stride == 4*b.Dx() {
+		return rgba.Pix[:rgba.Stride*b.Dy()]
+	}
+	if g.pixels == nil || g.pixels.Bounds() != b {
+		g.pixels = image.NewRGBA(b)
+	}
+	draw.Draw(g.pixels, b, src, b.Min, draw.Src)
+	return g.pixels.Pix
+}
+
 func (g *gameView) Draw(screen *e.Image) {
 	select {
 	case f := <-g.frames:
@@ -374,10 +389,9 @@ func (g *gameView) Draw(screen *e.Image) {
 				g.texture.Deallocate()
 			}
 			g.texture = e.NewImage(b.Dx(), b.Dy())
-			g.pixels = image.NewRGBA(b)
+			g.pixels = nil
 		}
-		draw.Draw(g.pixels, b, f.image, b.Min, draw.Src)
-		g.texture.WritePixels(g.pixels.Pix)
+		g.texture.WritePixels(g.uploadPixels(f.image))
 		g.drawn++
 	default:
 	}

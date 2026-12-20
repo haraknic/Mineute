@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/binary"
@@ -177,7 +178,7 @@ func decodeNative(ctx context.Context, in chan []byte, out chan decoded, failed 
 				continue
 			}
 			if pipe == nil {
-				cmd = exec.CommandContext(ctx, "ffmpeg", "-loglevel", "error", "-probesize", "32", "-analyzeduration", "1", "-fpsprobesize", "0", "-flags", "low_delay", "-threads", "1", "-f", "flv", "-i", "pipe:0", "-an", "-fps_mode", "passthrough", "-c:v", "bmp", "-threads", "1", "-flush_packets", "1", "-f", "image2pipe", "pipe:1")
+				cmd = exec.CommandContext(ctx, "ffmpeg", "-loglevel", "error", "-probesize", "32", "-analyzeduration", "1", "-fpsprobesize", "0", "-flags", "low_delay", "-threads", "1", "-f", "flv", "-i", "pipe:0", "-an", "-fps_mode", "passthrough", "-c:v", "bmp", "-pix_fmt", "bgr24", "-threads", "1", "-flush_packets", "1", "-f", "image2pipe", "pipe:1")
 				quiet(cmd)
 				var err error
 				pipe, err = cmd.StdinPipe()
@@ -194,8 +195,9 @@ func decodeNative(ctx context.Context, in chan []byte, out chan decoded, failed 
 				go func(done chan struct{}) {
 					defer close(done)
 					defer frames.Close()
+					reader := bufio.NewReaderSize(frames, 64<<10)
 					for {
-						im, e := readBitmap(frames)
+						im, e := readBitmap(reader)
 						if e != nil {
 							return
 						}
@@ -209,19 +211,31 @@ func decodeNative(ctx context.Context, in chan []byte, out chan decoded, failed 
 		}
 	}
 }
-func readBitmap(src io.Reader) (image.Image, error) {
-	var h [6]byte
-	if _, e := io.ReadFull(src, h[:]); e != nil {
-		return nil, e
+
+// Decode directly from the buffered pipe. Keep the reader between frames
+// because a read may include the start of the next bitmap.
+func readBitmap(src *bufio.Reader) (image.Image, error) {
+	h, err := src.Peek(26)
+	if err != nil {
+		return nil, err
 	}
 	size := binary.LittleEndian.Uint32(h[2:])
-	if size < 54 || size > 48<<20 {
+	width := int64(int32(binary.LittleEndian.Uint32(h[18:])))
+	height := int64(int32(binary.LittleEndian.Uint32(h[22:])))
+	if height < 0 {
+		height = -height
+	}
+	// Bound the RGBA allocation separately from the bitmap byte count.
+	if size < 54 || size > 48<<20 || width <= 0 || height == 0 || width*height > 12<<20 {
 		return nil, errors.New("invalid decoded bitmap")
 	}
-	b := make([]byte, size)
-	copy(b, h[:])
-	if _, e := io.ReadFull(src, b[6:]); e != nil {
-		return nil, e
+	frame := &io.LimitedReader{R: src, N: int64(size)}
+	im, err := bmp.Decode(frame)
+	if err != nil {
+		return nil, err
 	}
-	return bmp.Decode(bytes.NewReader(b))
+	if frame.N != 0 {
+		return nil, errors.New("unexpected bitmap size")
+	}
+	return im, nil
 }
