@@ -148,6 +148,11 @@ function Launcher({
   });
   const [games, library] = saved<string[]>("library", []),
     [path, choose] = useState(games[0] || "");
+  const [presets, savePresets] = saved<{ name: string; origin: string }[]>(
+    "connectionPresets",
+    [],
+  );
+  const [presetName, setPresetName] = useState("");
   const [playing, play] = useState(""),
     [gamepad, setGamepad] = saved("gamepad", false),
     [external, setExternal] = saved("external", false);
@@ -158,6 +163,7 @@ function Launcher({
   const [playtime, setPlaytime] = useState(0);
   const [port, setPort] = saved("port", 9019),
     [gpu, setGPU] = saved("gpu", false),
+    [softwareAVC, setSoftwareAVC] = saved("softwareAVC", false),
     [width, setWidth] = saved("width", 1280),
     [quality, setQuality] = saved("quality", 6),
     [bitrate, setBitrate] = saved("bitrate", 12),
@@ -280,6 +286,7 @@ function Launcher({
         MessageKeys: !nativeKeys,
         LegacyCapture: !wgc,
         GPU: gpu,
+        SoftwareAVC: !gpu && softwareAVC,
         Width: width,
         Quality: quality,
         Bitrate: bitrate,
@@ -296,25 +303,45 @@ function Launcher({
       fail(String(e));
     }
   }
+  function endpoint() {
+    let u = new URL(address.includes("://") ? address : "http://" + address);
+    if (
+      !["http:", "https:"].includes(u.protocol) ||
+      !u.port ||
+      u.username ||
+      u.password ||
+      u.pathname !== "/" ||
+      u.search ||
+      u.hash
+    )
+      throw Error();
+    if (
+      u.protocol === "http:" &&
+      !/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)\d+(\.\d+)*$/.test(
+        u.hostname,
+      )
+    )
+      throw Error();
+    return u;
+  }
+  function savePreset() {
+    try {
+      const origin = endpoint().origin;
+      const name = presetName.trim() || origin.replace(/^http:\/\//, "");
+      savePresets([
+        { origin, name },
+        ...presets.filter((p) => p.origin !== origin),
+      ]);
+      setPresetName("");
+      connect(origin);
+      fail("");
+    } catch {
+      fail("Enter a private IPv4 address and port or an HTTPS host and port.");
+    }
+  }
   function join() {
     try {
-      let u = new URL(address.includes("://") ? address : "http://" + address);
-      if (
-        !["http:", "https:"].includes(u.protocol) ||
-        u.username ||
-        u.password ||
-        u.pathname !== "/" ||
-        u.search ||
-        u.hash
-      )
-        throw Error();
-      if (
-        u.protocol === "http:" &&
-        !/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)\d+(\.\d+)*$/.test(
-          u.hostname,
-        )
-      )
-        throw Error();
+      const u = endpoint();
       if (u.protocol === "https:" && modal !== "Trust host") {
         open("Trust host");
         return;
@@ -565,12 +592,23 @@ function Launcher({
               <p>
                 {gpu
                   ? "Try NVIDIA, Intel, AMD or VA-API H.264. Falls back to CPU if unavailable."
-                  : "CPU · Motion JPEG"}
+                  : softwareAVC
+                    ? "CPU · H.264 with zero lookahead. Falls back to JPEG for incompatible players."
+                    : "CPU · Motion JPEG"}
                 . Changes apply to new sessions.
               </p>
-              {gpu && (
+              {!gpu && (
                 <label>
-                  GPU bitrate
+                  Low-latency CPU H.264
+                  <Switch
+                    checked={softwareAVC}
+                    onChange={() => setSoftwareAVC(!softwareAVC)}
+                  />
+                </label>
+              )}
+              {(gpu || softwareAVC) && (
+                <label>
+                  H.264 bitrate
                   <select
                     value={bitrate}
                     onChange={(e) => setBitrate(+e.target.value)}
@@ -926,11 +964,66 @@ function Launcher({
                         ? "The player opens in your browser."
                         : "Play directly in Mineute."}
                     </p>
+                    {presets.length > 0 && (
+                      <div className="presets">
+                        <strong>Saved hosts</strong>
+                        {presets.map((p) => (
+                          <div className="preset" key={p.origin}>
+                            <Button
+                              appearance={
+                                address === p.origin ? "secondary" : "subtle"
+                              }
+                              onClick={() => {
+                                connect(p.origin);
+                                setPresetName(p.name);
+                                fail("");
+                              }}
+                            >
+                              <span>
+                                {p.name}
+                                <small>{p.origin}</small>
+                              </span>
+                            </Button>
+                            <Button
+                              aria-label={"Remove " + p.name}
+                              title="Remove preset"
+                              appearance="subtle"
+                              icon={<Dismiss24Regular />}
+                              onClick={() => {
+                                savePresets(
+                                  presets.filter((q) => q.origin !== p.origin),
+                                );
+                                if (address === p.origin) {
+                                  connect("");
+                                  setPresetName("");
+                                }
+                              }}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     <input
+                      aria-label="Host address"
                       placeholder="192.168.1.20:9019"
                       value={address}
-                      onChange={(e) => connect(e.target.value)}
+                      onChange={(e) => {
+                        connect(e.target.value);
+                        fail("");
+                      }}
                     />
+                    <div className="saveHost">
+                      <input
+                        aria-label="Preset name"
+                        maxLength={48}
+                        placeholder="Name (optional)"
+                        value={presetName}
+                        onChange={(e) => setPresetName(e.target.value)}
+                      />
+                      <Button disabled={!address.trim()} onClick={savePreset}>
+                        Save preset
+                      </Button>
+                    </div>
                     <hr />
                   </>
                 )}

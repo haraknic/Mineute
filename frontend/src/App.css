@@ -450,3 +450,34 @@ label select {
     padding: 32px 22px;
   }
 }
+.presets {
+  max-height: 190px;
+  overflow: auto;
+  margin: 16px 0;
+}
+.preset,
+.saveHost {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+  align-items: center;
+}
+.preset button:first-child {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.preset small {
+  display: block;
+  font-weight: 400;
+  opacity: 0.78;
+}
+.saveHost input {
+  flex: 1;
+  min-width: 0;
+}
+.saveHost button {
+  white-space: nowrap;
+}
