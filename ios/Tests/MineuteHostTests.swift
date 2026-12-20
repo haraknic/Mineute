@@ -2,6 +2,19 @@ import XCTest
 @testable import MineuteHosts
 
 final class MineuteHostTests: XCTestCase {
+    func testBlankPresetUpdateRetainsLabelAndDeduplicatesAliases() throws {
+        let host = try XCTUnwrap(MineuteHost("192.168.1.17:9019"))
+        let alias = try XCTUnwrap(MineuteHost("http://192.168.1.17:9019/"))
+        let another = try XCTUnwrap(MineuteHost("https://home.example:9019"))
+        let original = Preset.saving(host, name: " Gaming PC ", in: [])
+        let both = Preset.saving(another, name: "Global", in: original)
+        let updated = Preset.saving(alias, name: "  \n", in: both)
+        XCTAssertEqual(updated.map(\.id), [host.id, another.id])
+        XCTAssertEqual(updated.map(\.name), ["Gaming PC", "Global"])
+        let renamed = Preset.saving(host, name: "Bedroom", in: updated)
+        XCTAssertEqual(renamed.map(\.name), ["Bedroom", "Global"])
+    }
+
     func testLocalSubnets() {
         for value in ["10.0.0.1:1024", "172.16.1.1:9019", "172.31.0.1:65535", "192.168.1.20:9019"] {
             let host = MineuteHost(value)
