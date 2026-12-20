@@ -55,9 +55,25 @@ try {
   if ((await address.inputValue()) !== "http://192.168.1.17:9019")
     throw Error("Preset lost on reload");
   const nameField = launcher.getByLabel("Preset name");
+  await address.clear();
+  await address.fill("192.168.1.17:9019");
+  if (
+    (await pc.getAttribute("aria-pressed")) !== "true" ||
+    (await nameField.inputValue()) !== "My PC"
+  )
+    throw Error("Bare LAN address did not recall the saved host");
+  await nameField.fill("   ");
+  await launcher.getByRole("button", { name: "Update preset" }).click();
+  const saved = await launcher.evaluate(() =>
+    JSON.parse(localStorage.getItem("connectionPresets")),
+  );
+  if (saved.length !== 1 || saved[0].name !== "My PC")
+    throw Error("Saving an alias lost or duplicated the named preset");
   await nameField.fill("Bedroom");
   await nameField.press("Enter");
+  await address.fill("192.168.1.17:9019/");
   await launcher.getByLabel("Remove Bedroom").click();
+  if (await address.inputValue()) throw Error("Removed host remained selected");
   if (
     (await launcher.evaluate(() =>
       localStorage.getItem("connectionPresets"),
