@@ -57,7 +57,7 @@ jobs:
       - if: runner.os == 'macOS'
         run: |
           wails build -s -platform darwin/universal
-          lipo -verify_arch x86_64 arm64 build/bin/Mineute.app/Contents/MacOS/Mineute
+          lipo build/bin/Mineute.app/Contents/MacOS/Mineute -verify_arch x86_64 arm64
           mkdir packages
           ditto -c -k --keepParent build/bin/Mineute.app packages/Mineute-macOS.zip
       - if: runner.os == 'Linux'
