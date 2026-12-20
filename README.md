@@ -20,7 +20,7 @@ Download the [release](https://github.com/haraknic/Mineute/releases) for your pl
 
 ## Saved hosts
 
-In **Connect to a Mineute**, enter an address with the port, add an optional name and click **Save preset**. Select a saved host to fill the address, then click **Connect**. Saving the same address updates its name. The × button removes it. Presets stay in the launcher on that device. They exclude credentials and Global connections still require trust confirmation.
+In **Connect to a Mineute**, enter an address with the port, add an optional name and click **Save preset**. Select a saved host to fill the address, then click **Connect**. Re-entering a saved LAN address with or without `http://` recalls its name. Choose **Update preset** with a new name to rename it. A blank name keeps the existing one. The × button removes it. Presets stay in the launcher on that device. They exclude credentials and Global connections still require trust confirmation.
 
 ## First local session
 

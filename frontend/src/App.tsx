@@ -152,7 +152,7 @@ function Launcher({
     "connectionPresets",
     [],
   );
-  const [presetName, setPresetName] = useState("");
+  const [presetName, setPresetName] = useState<string>();
   const connectTrigger = useRef<HTMLElement>(null);
   const addressField = useRef<HTMLInputElement>(null);
   const connecting = modal === "Connect to a Mineute" || modal === "Trust host";
@@ -196,7 +196,9 @@ function Launcher({
     [domain, host] = saved("host", ""),
     [address, connect] = useState("");
   const supported = ["windows", "linux"].includes(s.Platform);
-  const selectedHost = presets.find((p) => p.origin === address);
+  const target = endpoint(address);
+  const savedHost = (url?: URL) => presets.find((p) => p.origin === url?.origin);
+  const selectedHost = savedHost(target);
   const [channel, setChannel] = saved("channel", "");
   const stream =
     channel ||
@@ -313,8 +315,14 @@ function Launcher({
       fail(String(e));
     }
   }
-  function endpoint() {
-    let u = new URL(address.includes("://") ? address : "http://" + address);
+  function endpoint(input: string) {
+    if (!input.trim()) return;
+    let u: URL;
+    try {
+      u = new URL(input.includes("://") ? input : "http://" + input);
+    } catch {
+      return;
+    }
     if (
       !["http:", "https:"].includes(u.protocol) ||
       !u.port ||
@@ -324,42 +332,52 @@ function Launcher({
       u.search ||
       u.hash
     )
-      throw Error();
+      return;
     if (
       u.protocol === "http:" &&
       !/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)\d+(\.\d+)*$/.test(
         u.hostname,
       )
     )
-      throw Error();
+      return;
     return u;
   }
   function savePreset() {
+    if (!target)
+      return fail(
+        "Enter a private IPv4 address and port or an HTTPS host and port.",
+      );
     try {
-      const origin = endpoint().origin;
-      const name = presetName.trim() || origin.replace(/^http:\/\//, "");
+      const { origin } = target;
+      const name =
+        presetName?.trim() ||
+        selectedHost?.name ||
+        origin.replace(/^http:\/\//, "");
       savePresets([
         { origin, name },
         ...presets.filter((p) => p.origin !== origin),
       ]);
-      setPresetName(name);
+      setPresetName(undefined);
       connect(origin);
       fail("");
     } catch {
-      fail("Enter a private IPv4 address and port or an HTTPS host and port.");
+      fail("Could not save this preset on this device.");
     }
   }
   function join() {
+    if (!target)
+      return fail(
+        "Enter a private IPv4 address and port or an HTTPS host and port.",
+      );
     try {
-      const u = endpoint();
-      if (u.protocol === "https:" && modal !== "Trust host") {
-        connect(u.origin);
+      if (target.protocol === "https:" && modal !== "Trust host") {
+        connect(target.origin);
         open("Trust host");
         return;
       }
       if (!supported && external)
-        (window as any).runtime.BrowserOpenURL(u.href);
-      else play(u.origin);
+        (window as any).runtime.BrowserOpenURL(target.href);
+      else play(target.origin);
       dialog("");
     } catch {
       fail("Enter a private IPv4 address and port or an HTTPS URL.");
@@ -1029,7 +1047,7 @@ function Launcher({
                               appearance="subtle"
                               onClick={() => {
                                 connect(p.origin);
-                                setPresetName(p.name);
+                                setPresetName(undefined);
                                 fail("");
                               }}
                             >
@@ -1054,9 +1072,9 @@ function Launcher({
                                 savePresets(
                                   presets.filter((q) => q.origin !== p.origin),
                                 );
-                                if (address === p.origin) {
+                                if (selectedHost === p) {
                                   connect("");
-                                  setPresetName("");
+                                  setPresetName(undefined);
                                 }
                                 addressField.current?.focus();
                               }}
@@ -1087,7 +1105,8 @@ function Launcher({
                         }
                       }}
                       onChange={(e) => {
-                        if (selectedHost) setPresetName("");
+                        const nextHost = savedHost(endpoint(e.target.value));
+                        if (nextHost !== selectedHost) setPresetName(undefined);
                         connect(e.target.value);
                         fail("");
                       }}
@@ -1103,7 +1122,7 @@ function Launcher({
                         id="preset-name"
                         maxLength={48}
                         placeholder="Gaming PC"
-                        value={presetName}
+                        value={presetName ?? selectedHost?.name ?? ""}
                         onKeyDown={(e) => {
                           if (
                             e.key === "Enter" &&
