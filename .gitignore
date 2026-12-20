@@ -40,3 +40,8 @@ frontend/dist/*
 frontend/wailsjs
 scaffold/
 frontend/src/assets/
+packages/
+*.p12
+*.keystore
+*.jks
+*.mobileprovision

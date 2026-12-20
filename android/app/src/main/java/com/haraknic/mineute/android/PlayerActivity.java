@@ -188,7 +188,7 @@ public final class PlayerActivity extends Activity {
         stage.removeAllViews();
         fullscreen = null;
         player.destroy();
-        WebStorage.getInstance().deleteOrigin(host.origin);
+        WebStorage.getInstance().deleteAllData();
     }
 
     @Override protected void onStop() {

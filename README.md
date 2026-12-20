@@ -1,6 +1,6 @@
 # Mineute
 
-An experimental personal game streamer built with Go, Wails 2, React and Fluent UI. Host one windowed game at a time. Play directly in the desktop launcher or open the host address in a browser. Windows and Linux open a native Mineute player window with Go networking, input, graphics and audio. Install FFmpeg on the client for H.264 playback. JPEG works without it. macOS uses the built-in webview. Mobile devices use the browser.
+An experimental personal game streamer built with Go, Wails 2, React and Fluent UI. Host one windowed game at a time. Play directly in the launcher or open the host address in a browser. Windows and Linux open a native Mineute player window with Go networking, input, graphics and audio. Install FFmpeg on the client for H.264 playback. JPEG works without it. macOS and the mobile apps use a built-in webview.
 
 | Device | Hosting | Playing |
 | --- | --- | --- |
@@ -8,7 +8,7 @@ An experimental personal game streamer built with Go, Wails 2, React and Fluent 
 | Linux x64 | X11, Bubblewrap, xdotool and FFmpeg with x11grab | Browser or desktop launcher |
 | macOS Intel and Apple silicon | Disabled | Browser or desktop launcher |
 | iPhone and iPad | Disabled | Mobile browser or [SwiftUI client](ios/README.md) with touch controls |
-| Android | Disabled | Mobile browser with touch controls |
+| Android | Disabled | Mobile browser or Android app with touch controls |
 
 ## Runtime setup
 
@@ -17,7 +17,11 @@ Download the [release](https://github.com/haraknic/Mineute/releases) for your pl
 - **Windows x64** · Install Mineute-Setup.exe and open **Mineute Dependencies** in the Start menu. The installer includes [Setup-Mineute.ps1](scripts/Setup-Mineute.ps1), also available separately. It checks WebView2 and FFmpeg and uses Microsoft App Installer (WinGet) for missing packages. The prompts offer ViGEmBus for virtual gamepads and VB-CABLE for audio routing. Accept only the drivers you need. The script checks each download against a pinned SHA-256 hash and validates the publisher signature before opening the vendor installer. Complete the installer and reboot if requested. No driver is installed at app startup.
 - **PowerShell** · Run `./Setup-Mineute.ps1 -CheckOnly` for a local inventory or `./Setup-Mineute.ps1 -VerifyDownloads` to check both driver packages without installing them. Running it without switches installs missing core packages. Add `-Gamepad` or `-Cable` to request the respective driver. The [ViGEmBus project is retired](https://docs.nefarius.at/projects/ViGEm/End-of-Life/).
 - **Ubuntu 24.04 or Debian** · Download [setup-mineute.sh](scripts/setup-mineute.sh) and run `bash setup-mineute.sh` as your desktop user. It installs missing APT packages including FFmpeg, WebKitGTK, GTK, X11 libraries, ALSA, FUSE, Bubblewrap and xdotool. Use `--check` for a dry run. Add `--gamepad` on the host to load uinput and grant your account write access for this boot. This allows programs running as that account to generate system-wide input. Repeat after reboot if needed. Other distributions can use the package list in the script as a reference.
-- **macOS and mobile** · Playback uses system WebKit or the mobile browser. No extra package is needed.
+- **Android 8 or later** · Download the signed `Mineute.apk` on your phone or tablet. Open it and allow installation from your download app if prompted. Keep Android System WebView current. Use the same release source for upgrades.
+- **iPhone and iPad on iOS 16 or later** · [Sign and provision](ios/README.md) `Mineute-unsigned.ipa` before installing it, or use Safari to play without signing.
+- **macOS** · Playback uses system WebKit.
+
+On either mobile app, enter the host address with its port, save an optional preset and tap **Connect to a Mineute**. Use Local only on a trusted LAN. For Global, enter the full HTTPS address with a trusted certificate. Confirm the host before connecting and enter the password in the player. Rotate your device and tap **Touch** for on-screen controls. Leaving the app disconnects the session.
 
 ## Saved hosts
 
@@ -51,7 +55,7 @@ The server sees the connecting address on the initial page request, before the b
 - Video starts over WebSocket and switches to an unordered WebRTC data channel over UDP when direct connectivity succeeds. No STUN or TURN servers are configured. On connection failure or sustained loss of displayed frames, playback continues on the reliable connection. Input, audio and authentication stay on WebSocket. WebRTC can expose network interface addresses to the peer.
 - The overlay reports displayed frame submissions per second, control round-trip time, capture path, encoder and transport. Adaptive bitrate uses delivery feedback to adjust the transmitted video budget by skipping independent frames. GPU bitrate controls the initial encoder target. No platform guarantees 120 FPS. Try a 960 px maximum width and 60 FPS before raising the ceiling to 90 or 120 FPS.
 - Audio defaults to off. Enter an exact DirectShow loopback device name or PulseAudio monitor source under Settings. A wrong device can result in silence or share unintended audio. Stereo PCM uses about 1.54 Mbps in addition to video.
-- Game selection is manual. There is no Steam scan, signed mobile release or automatic game artwork yet.
+- Game selection is manual. There is no Steam scan or automatic game artwork yet.
 
 ### Audio and cursor troubleshooting
 
@@ -63,7 +67,7 @@ If clicks work but the game ignores movement, enable **Sync host cursor** under 
 
 The title bar, sidebar and Settings show your installed version. Settings remembers the release stream, initially matching your installed build. Stable follows final releases. Beta includes release candidates and stable builds. Alpha also includes alpha builds. Switching streams never downgrades your installation.
 
-At startup the desktop app checks the latest 100 GitHub releases, downloads the newest compatible upgrade to your user cache and verifies the size and SHA-256 digest from the release metadata. Choose **Restart now** or **Later**. After deferring, use Settings to apply it. Hosting must be stopped before restarting. The updater trusts this GitHub repository and its release metadata. Packages do not have an independent publisher signature.
+At startup the desktop app checks the latest 100 GitHub releases, downloads the newest compatible upgrade to your user cache and verifies the size and SHA-256 digest from the release metadata. Choose **Restart now** or **Later**. After deferring, use Settings to apply it. Hosting must be stopped before restarting. The updater trusts this GitHub repository and its release metadata. Desktop packages do not have an independent publisher signature.
 
 Windows requires an installed copy and may ask for administrator approval. Linux requires a writable AppImage location. macOS requires a writable folder containing Mineute.app. Older builds without the updater need a manual installation first.
 
@@ -83,4 +87,8 @@ Treat every game and every client as trusted. Mineute checks the selected window
 
 Set `VERSION` for development builds. Tagged Actions builds embed the tag automatically. Install Go as specified in go.mod, Node 24, Wails 2.17.4 and the platform build dependencies. Use `wails dev` or `wails build`. Linux builds also require ALSA, X11, Xrandr, Xcursor, Xinerama, Xi, OpenGL and Xxf86vm development packages. For Linux add `-tags webkit2_41`. For the Windows installer install NSIS and use `wails build -nsis`.
 
-Work on feature branches and open a pull request against main. GitHub Actions runs race-enabled Go tests and vet on three operating systems. Linux also tests the FFmpeg stream and input cleanup. Packages builds unsigned desktop artifacts for review. After green checks and merge, push an annotated SemVer tag such as `v0.1.0-alpha.1` on the merged commit. Actions rebuilds and publishes the three desktop downloads, marking prerelease tags accordingly.
+Work on feature branches and open a pull request against main. GitHub Actions runs race-enabled Go tests and vet on three operating systems. Linux also tests the FFmpeg stream and input cleanup. Packages builds desktop artifacts, runs Swift and Java tests, builds the iOS Simulator app and checks both mobile packages. For Android, use JDK 17, Android SDK 35 and Gradle 8.11.1 with `gradle -p android :app:testDebugUnitTest :app:assembleRelease`.
+
+Before tagging, update `VERSION`, desktop metadata, Android version name and code, and iOS project and archive versions together. After green checks and merge, push an annotated SemVer tag matching `VERSION` on the merged commit. Actions rebuilds all five targets and publishes the packages and two setup scripts, marking prerelease tags accordingly.
+
+Only the tag signing job uses the `android-release` environment with `ANDROID_KEYSTORE_BASE64` and `ANDROID_STORE_PASSWORD`. Preserve the original PKCS12 key (alias `mineute`) for upgrades. The workflow verifies the APK signer certificate SHA-256 fingerprint `93:B5:2D:F2:05:47:B1:1F:28:A8:5A:FF:75:04:88:9E:D2:6C:8C:9E:97:D3:92:12:1C:4D:61:B5:62:0E:B6:7B` before publishing.
