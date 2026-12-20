@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Button,
   FluentProvider,
@@ -153,6 +153,15 @@ function Launcher({
     [],
   );
   const [presetName, setPresetName] = useState("");
+  const connectTrigger = useRef<HTMLElement>(null);
+  const addressField = useRef<HTMLInputElement>(null);
+  const connecting = modal === "Connect to a Mineute" || modal === "Trust host";
+  useEffect(() => {
+    if (!connecting && connectTrigger.current) {
+      connectTrigger.current.focus();
+      connectTrigger.current = null;
+    }
+  }, [connecting]);
   const [playing, play] = useState(""),
     [gamepad, setGamepad] = saved("gamepad", false),
     [external, setExternal] = saved("external", false);
@@ -187,6 +196,7 @@ function Launcher({
     [domain, host] = saved("host", ""),
     [address, connect] = useState("");
   const supported = ["windows", "linux"].includes(s.Platform);
+  const selectedHost = presets.find((p) => p.origin === address);
   const [channel, setChannel] = saved("channel", "");
   const stream =
     channel ||
@@ -332,7 +342,7 @@ function Launcher({
         { origin, name },
         ...presets.filter((p) => p.origin !== origin),
       ]);
-      setPresetName("");
+      setPresetName(name);
       connect(origin);
       fail("");
     } catch {
@@ -343,6 +353,7 @@ function Launcher({
     try {
       const u = endpoint();
       if (u.protocol === "https:" && modal !== "Trust host") {
+        connect(u.origin);
         open("Trust host");
         return;
       }
@@ -376,7 +387,10 @@ function Launcher({
       </span>
       <Button
         icon={<PlugConnected24Regular />}
-        onClick={() => dialog("Connect to a Mineute")}
+        onClick={(e) => {
+          connectTrigger.current = e.currentTarget;
+          dialog("Connect to a Mineute");
+        }}
       >
         Connect to a <em>Mineute</em>
       </Button>
@@ -384,7 +398,7 @@ function Launcher({
   );
   return (
     <div className="layout">
-      <aside>
+      <aside inert={connecting}>
         <header>
           <img src="/mineute.svg" width={36} height={36} alt="" />
           <span>
@@ -406,7 +420,7 @@ function Launcher({
           {s.Address ? "Hosting" : supported ? "Host ready" : "Client mode"}
         </footer>
       </aside>
-      <main>
+      <main inert={connecting}>
         <div className="row">
           <h1>{pages[page]}</h1>
           {page !== 0 && controls}
@@ -755,9 +769,23 @@ function Launcher({
       )}
       {modal && (
         <div className="shade">
-          <section role="dialog" aria-modal="true">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="modal-title"
+            className={connecting ? "connectDialog" : undefined}
+            onKeyDown={(e) => {
+              if (
+                connecting &&
+                e.key === "Escape" &&
+                !e.nativeEvent.isComposing
+              ) {
+                dialog("");
+              }
+            }}
+          >
             <div className="row">
-              <h2>{modal}</h2>
+              <h2 id="modal-title">{modal}</h2>
               <Button
                 aria-label="Close"
                 appearance="subtle"
@@ -962,27 +990,43 @@ function Launcher({
             ) : (
               <>
                 {modal === "Trust host" ? (
-                  <p>
-                    The host can see and log your IP address for monitoring.
-                    Only continue if you trust {address}.
-                  </p>
-                ) : (
                   <>
                     <p>
-                      Enter the address displayed on your host PC.{" "}
+                      The host can see and log your IP address for monitoring.
+                      Only continue if you trust <strong>{address}</strong>.
+                    </p>
+                    <div className="actions">
+                      <Button
+                        autoFocus
+                        onClick={() => dialog("Connect to a Mineute")}
+                      >
+                        Back
+                      </Button>
+                      <Button appearance="primary" onClick={join}>
+                        I trust this host
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p id="host-help">
+                      Enter the address and port shown on your host PC.{" "}
                       {!supported && external
                         ? "The player opens in your browser."
                         : "Play directly in Mineute."}
                     </p>
                     {presets.length > 0 && (
-                      <div className="presets">
+                      <div
+                        className="presets"
+                        role="group"
+                        aria-label="Saved hosts"
+                      >
                         <strong>Saved hosts</strong>
                         {presets.map((p) => (
                           <div className="preset" key={p.origin}>
                             <Button
-                              appearance={
-                                address === p.origin ? "secondary" : "subtle"
-                              }
+                              aria-pressed={selectedHost === p}
+                              appearance="subtle"
                               onClick={() => {
                                 connect(p.origin);
                                 setPresetName(p.name);
@@ -991,8 +1035,15 @@ function Launcher({
                             >
                               <span>
                                 {p.name}
-                                <small>{p.origin}</small>
+                                {p.name !== p.origin && (
+                                  <small>{p.origin}</small>
+                                )}
                               </span>
+                              <small className="hostScope">
+                                {p.origin.startsWith("https:")
+                                  ? "Global"
+                                  : "Local"}
+                              </small>
                             </Button>
                             <Button
                               aria-label={"Remove " + p.name}
@@ -1007,42 +1058,80 @@ function Launcher({
                                   connect("");
                                   setPresetName("");
                                 }
+                                addressField.current?.focus();
                               }}
                             />
                           </div>
                         ))}
                       </div>
                     )}
+                    <label htmlFor="host-address">Host address</label>
                     <input
-                      aria-label="Host address"
+                      id="host-address"
+                      ref={addressField}
+                      autoFocus
+                      autoComplete="off"
+                      spellCheck={false}
+                      aria-describedby={error ? "host-error" : "host-help"}
+                      aria-invalid={!!error}
                       placeholder="192.168.1.20:9019"
                       value={address}
+                      onKeyDown={(e) => {
+                        if (
+                          e.key === "Enter" &&
+                          !e.nativeEvent.isComposing &&
+                          address.trim()
+                        ) {
+                          e.preventDefault();
+                          join();
+                        }
+                      }}
                       onChange={(e) => {
+                        if (selectedHost) setPresetName("");
                         connect(e.target.value);
                         fail("");
                       }}
                     />
+                    {error && (
+                      <p id="host-error" role="alert">
+                        {error}
+                      </p>
+                    )}
+                    <label htmlFor="preset-name">Preset name (optional)</label>
                     <div className="saveHost">
                       <input
-                        aria-label="Preset name"
+                        id="preset-name"
                         maxLength={48}
-                        placeholder="Name (optional)"
+                        placeholder="Gaming PC"
                         value={presetName}
+                        onKeyDown={(e) => {
+                          if (
+                            e.key === "Enter" &&
+                            !e.nativeEvent.isComposing &&
+                            address.trim()
+                          )
+                            savePreset();
+                        }}
                         onChange={(e) => setPresetName(e.target.value)}
                       />
                       <Button disabled={!address.trim()} onClick={savePreset}>
-                        Save preset
+                        {selectedHost ? "Update preset" : "Save preset"}
                       </Button>
                     </div>
-                    <hr />
+                    <div className="actions">
+                      <Button
+                        appearance="primary"
+                        disabled={!address.trim()}
+                        onClick={join}
+                      >
+                        Connect
+                      </Button>
+                    </div>
                   </>
                 )}
-                <Button appearance="primary" onClick={join}>
-                  {modal === "Trust host" ? "I trust this host" : "Connect"}
-                </Button>
               </>
             )}
-            {error && <p role="alert">{error}</p>}
+            {error && !connecting && <p role="alert">{error}</p>}
           </section>
         </div>
       )}

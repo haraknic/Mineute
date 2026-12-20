@@ -22,14 +22,22 @@ try {
     };
   });
   await launcher.goto(process.argv[2]);
-  const openHosts = () =>
-    launcher
-      .getByRole("button", { name: /Connect to a Mineute/ })
-      .first()
-      .click();
+  const trigger = launcher
+    .getByRole("button", { name: /Connect to a Mineute/ })
+    .first();
+  const openHosts = () => trigger.click();
+  const hosts = launcher.getByRole("dialog", { name: "Connect to a Mineute" });
   const address = launcher.getByLabel("Host address");
   const save = launcher.getByRole("button", { name: "Save preset" });
   await openHosts();
+  await hosts.waitFor();
+  if (!(await address.evaluate((input) => input === document.activeElement)))
+    throw Error("Host address did not receive focus");
+  await launcher.keyboard.press("Escape");
+  await hosts.waitFor({ state: "hidden" });
+  if (!(await trigger.evaluate((button) => button === document.activeElement)))
+    throw Error("Closing the dialog lost keyboard focus");
+  await trigger.press("Enter");
   await address.fill("https://user:password@example.org:9019");
   await save.click();
   await launcher.getByRole("alert").waitFor();
@@ -40,20 +48,42 @@ try {
   await save.click();
   await launcher.reload();
   await openHosts();
-  await launcher.getByRole("button", { name: /^My PC/ }).click();
+  const pc = launcher.getByRole("button", { name: /^My PC/ });
+  await pc.click();
+  if ((await pc.getAttribute("aria-pressed")) !== "true")
+    throw Error("Missing selected host");
   if ((await address.inputValue()) !== "http://192.168.1.17:9019")
     throw Error("Preset lost on reload");
-  await launcher.getByLabel("Remove My PC").click();
+  const nameField = launcher.getByLabel("Preset name");
+  await nameField.fill("Bedroom");
+  await nameField.press("Enter");
+  await launcher.getByLabel("Remove Bedroom").click();
   if (
     (await launcher.evaluate(() =>
       localStorage.getItem("connectionPresets"),
     )) !== "[]"
   )
     throw Error("Preset not removed");
-  await address.fill("https://example.org:9019");
+  await launcher.setViewportSize({ width: 320, height: 568 });
+  const globalHost = "https://" + "h".repeat(60) + ".example.org:9019";
+  await address.fill(globalHost);
+  await nameField.fill("W".repeat(48));
   await save.click();
-  await launcher.getByRole("button", { name: "Connect", exact: true }).click();
+  await hosts.getByText("Global", { exact: true }).waitFor();
+  if (
+    await hosts.evaluate((dialog) =>
+      [dialog, dialog.querySelector(".presets")].some(
+        (el) => el.scrollWidth > el.clientWidth,
+      ),
+    )
+  )
+    throw Error("Saved host overflows the narrow dialog");
+  await address.press("Enter");
   await launcher.getByText("I trust this host", { exact: true }).waitFor();
+  await launcher.getByRole("button", { name: "Back", exact: true }).click();
+  await hosts.waitFor();
+  if ((await address.inputValue()) !== globalHost)
+    throw Error("Trust step lost host");
   await launcher.close();
   for (const desktop of [false, true]) {
     const page = await browser.newPage();

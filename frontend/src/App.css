@@ -450,8 +450,28 @@ label select {
     padding: 32px 22px;
   }
 }
+.shade .connectDialog {
+  overflow-wrap: anywhere;
+  padding: clamp(16px, 5vw, 28px);
+}
+.connectDialog label {
+  margin: 16px 0 6px;
+  font-weight: 600;
+}
+.connectDialog input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.connectDialog .actions {
+  margin-top: 20px;
+  justify-content: flex-end;
+}
+.light .connectDialog [role="alert"] {
+  color: #ad2020;
+}
 .presets {
-  max-height: 190px;
+  max-height: min(200px, 34vh);
+  overscroll-behavior: contain;
   overflow: auto;
   margin: 16px 0;
 }
@@ -465,14 +485,38 @@ label select {
 .preset button:first-child {
   flex: 1;
   min-width: 0;
-  justify-content: flex-start;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 9px 12px;
   text-align: left;
   overflow-wrap: anywhere;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.preset button:first-child:hover {
+  background: var(--line);
+}
+.preset button[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.preset button:first-child > span {
+  min-width: 0;
+  white-space: normal;
+}
+.preset button:last-child {
+  min-width: 40px;
+  min-height: 40px;
 }
 .preset small {
   display: block;
   font-weight: 400;
-  opacity: 0.78;
+}
+.preset .hostScope {
+  color: var(--accent);
+  flex: none;
+  font-weight: 600;
 }
 .saveHost input {
   flex: 1;
@@ -480,4 +524,22 @@ label select {
 }
 .saveHost button {
   white-space: nowrap;
+}
+@media (max-width: 400px) {
+  .connectDialog .row {
+    flex-wrap: nowrap;
+  }
+  .connectDialog .actions button {
+    flex: 1 0 auto;
+  }
+  .saveHost {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .saveHost input {
+    flex: none;
+  }
+  .saveHost button {
+    min-height: 38px;
+  }
 }
