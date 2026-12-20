@@ -1,0 +1,309 @@
+/* Player: standalone connect card, in-game overlay and touch pads.
+   Kept apart from App.css so launcher restyles and the player do not collide. */
+
+.player.idle {
+  background: var(--colorNeutralBackground2);
+  padding: 16px;
+}
+.player.streaming {
+  background: #000;
+}
+
+/* Connect card, Windows 11 dialog proportions */
+.player .connectCard {
+  width: min(440px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 24px;
+  border-radius: 8px;
+  border: 1px solid var(--colorNeutralStroke2);
+  background: var(--colorNeutralBackground1);
+  color: var(--colorNeutralForeground1);
+  box-shadow: var(--shadow16);
+}
+.connectCard form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.connectCard p {
+  margin: 0;
+  color: var(--colorNeutralForeground2);
+  font-size: 12px;
+  line-height: 16px;
+}
+.connectBrand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--colorNeutralForeground2);
+}
+.connectCard h1 {
+  margin: 0;
+  font:
+    600 20px/28px "Segoe UI Variable Display",
+    "Segoe UI Variable",
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+}
+.connectCard h1 em {
+  font-style: normal;
+  color: var(--colorBrandForeground1);
+}
+.connectHost {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 12px;
+  border-radius: 4px;
+  border: 1px solid var(--colorNeutralStroke2);
+  background: var(--colorNeutralBackground2);
+}
+.connectHostIcon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 4px;
+  background: var(--colorBrandBackground2);
+  color: var(--colorBrandForeground2);
+}
+.connectHost b,
+.connectHost .connectMeta {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.connectHost b {
+  font-weight: 600;
+}
+.connectHost .connectMeta {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--colorNeutralForeground3);
+}
+.connectCard .connectField {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  margin: 0;
+}
+.connectField input {
+  width: 100%;
+}
+.connectActions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* In-game overlay */
+.player .hudTop {
+  position: absolute;
+  top: max(8px, env(safe-area-inset-top));
+  left: max(8px, env(safe-area-inset-left));
+  right: max(8px, env(safe-area-inset-right));
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  background: transparent;
+  color: #fff;
+  pointer-events: none;
+}
+.hudChip {
+  background: #2c2c2cd9;
+  -webkit-backdrop-filter: blur(30px) saturate(125%);
+  backdrop-filter: blur(30px) saturate(125%);
+  border: 1px solid #ffffff15;
+  border-radius: 8px;
+  box-shadow:
+    0 0 2px #0000003d,
+    0 8px 16px #00000047;
+}
+@supports not (
+  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+) {
+  .hudChip {
+    background: #2c2c2c;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .hudChip {
+    background: #2c2c2c;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+.hudInfo {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  min-width: 0;
+}
+.hudStats,
+.hudWarn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  padding: 5px 10px;
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  color: #ffffffc5;
+}
+.hudStats span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.hudStats b {
+  color: #fff;
+  font-weight: 600;
+}
+.hudDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #6ccb5f;
+}
+.hudDot.fair {
+  background: #fce100;
+}
+.hudDot.poor {
+  background: #ff99a4;
+}
+.hudWarn {
+  flex-wrap: nowrap;
+  gap: 8px;
+  color: #fff;
+}
+.hudWarn svg {
+  flex: none;
+  color: #fce100;
+}
+.hudControls {
+  position: relative;
+  flex: none;
+  pointer-events: auto;
+}
+.player .hudBar {
+  gap: 4px;
+  padding: 3px;
+}
+.hudBar button {
+  border-radius: 4px;
+  color: #fff;
+}
+.hudBar .hudOn,
+.hudBar .hudOn:hover {
+  background: #0070b5;
+  color: #fff;
+}
+.hudBar .hudLeave:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+.hudMenu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 140px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  box-shadow:
+    0 0 8px #0000003d,
+    0 14px 28px #00000047;
+}
+.hudMenu button {
+  justify-content: flex-start;
+  border-radius: 4px;
+  font-weight: 400;
+  color: #fff;
+}
+.player .hudMessage {
+  z-index: 1;
+  max-width: calc(100% - 32px);
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1px solid #ffffff15;
+  background: #2c2c2cd9;
+  font-weight: 600;
+  text-align: center;
+  pointer-events: none;
+}
+.hudFade {
+  transition: opacity 167ms cubic-bezier(0, 0, 0, 1);
+}
+.hudHidden .hudFade {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 333ms cubic-bezier(1, 0, 1, 1);
+}
+
+/* Touch pads: positions use --pad so phones get a larger hit area without
+   overlapping, and the pressed state only changes colour. */
+.player {
+  --pad: 1vmin;
+  --pad-x: env(safe-area-inset-left, 0px);
+  --pad-y: env(safe-area-inset-bottom, 0px);
+}
+@media (pointer: coarse) and (max-width: 600px),
+  (pointer: coarse) and (max-height: 600px) {
+  .player {
+    --pad: max(1vmin, 4.6px);
+  }
+}
+.touchPad {
+  position: absolute;
+  display: grid;
+  place-content: center;
+  width: calc(var(--pad) * 10.5);
+  height: calc(var(--pad) * 10.5);
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid #ffffff66;
+  background: #2c2c2cb3;
+  color: #fff;
+  font-size: calc(var(--pad) * 3.6);
+  line-height: 1;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  z-index: 1;
+}
+.touchPad::before {
+  content: "";
+  position: absolute;
+  inset: calc(var(--pad) * -0.8);
+  border-radius: 50%;
+}
+.touchPad:active,
+.touchPad[data-down] {
+  background: #0070b5;
+  border-color: #0070b5;
+}
+.touchPad sub {
+  font-size: calc(var(--pad) * 1.8);
+  line-height: 1.2;
+  vertical-align: baseline;
+  color: #ffffffc5;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hudFade,
+  .hudHidden .hudFade {
+    transition: none;
+  }
+}

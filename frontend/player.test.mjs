@@ -114,7 +114,7 @@ try {
   await page.keyboard.press("w");
   await until(() => input.includes("1") && input.includes("0"));
   await page.getByRole("button", { name: "Window", exact: true }).click();
-  await page.getByRole("button", { name: "Maximize" }).click();
+  await page.getByRole("menuitem", { name: "Maximize" }).click();
   await until(() => input.includes('{"Window":"maximize"}'));
   const events = input
     .filter((m) => m.startsWith("{"))
@@ -154,7 +154,7 @@ try {
   prefix.writeUInt16BE(config.length, 1);
   let frames = 0;
   socket.send(JSON.stringify({ encoder: "h264_nvenc" }));
-  for (let i = 0; i < mp4.length;) {
+  for (let i = 0; i < mp4.length; ) {
     const size = mp4.readUInt32BE(i);
     if (mp4.toString("ascii", i + 4, i + 8) === "mdat") {
       socket.send(
