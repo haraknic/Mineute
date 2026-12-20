@@ -550,6 +550,16 @@ function Launcher({
                 />
               </section>
             )}
+            {supported && (
+              <>
+                <h2>Dependencies</h2>
+                <section>
+                  {s.Platform === "windows"
+                    ? "Open Mineute Dependencies from the Start menu to set up FFmpeg, WebView2 and optional controller and audio drivers."
+                    : "Run setup-mineute.sh from the release downloads on Ubuntu or Debian. Add --gamepad for virtual controller access."}
+                </section>
+              </>
+            )}
             <h2>Hosting defaults</h2>
             <section>
               <label>
@@ -591,9 +601,9 @@ function Launcher({
               </label>
               <p>
                 {gpu
-                  ? "Try NVIDIA, Intel, AMD or VA-API H.264. Falls back to CPU if unavailable."
+                  ? "Try NVIDIA, Intel, AMD or VA-API H.264. Falls back to CPU if unavailable"
                   : softwareAVC
-                    ? "CPU · H.264 with zero lookahead. Falls back to JPEG for incompatible players."
+                    ? "CPU · H.264 with zero lookahead. Falls back to JPEG for incompatible players"
                     : "CPU · Motion JPEG"}
                 . Changes apply to new sessions.
               </p>
@@ -622,7 +632,7 @@ function Launcher({
                 </label>
               )}
               <label>
-                CPU image quality
+                Motion JPEG quality
                 <select
                   value={quality}
                   onChange={(e) => setQuality(+e.target.value)}

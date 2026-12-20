@@ -6,16 +6,23 @@ import threading
 import time
 
 fps = int(sys.argv[1]) if len(sys.argv) > 1 else 60
+pixel = 'bgra' if '--bgra' in sys.argv else 'nv12'
 clock = time.perf_counter
 source = subprocess.check_output(
     ['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', f'testsrc2=size=1280x720:rate={fps}',
-     '-frames:v', '32', '-pix_fmt', 'nv12', '-f', 'rawvideo', 'pipe:1'])
+     '-frames:v', '32', '-pix_fmt', pixel, '-f', 'rawvideo', 'pipe:1'])
 size = len(source) // 32
 frames = [source[i:i+size] for i in range(0, len(source), size)]
 
 
 def measure(label, codec, options, mux):
-    args = f'-v error -f rawvideo -pix_fmt nv12 -s 1280x720 -framerate {fps} -i pipe:0 -an -c:v {codec} -flush_packets 1 -fps_mode passthrough {options} -g 1 -bf 0 -b:v 12M {mux} pipe:1'
+    args = f'-v error -f rawvideo -pix_fmt {pixel} -s 1280x720 -framerate {fps} -i pipe:0 -an -c:v {codec} -flush_packets 1 -fps_mode passthrough {options} -g 1 -bf 0 -b:v 12M {mux} pipe:1'
+    if pixel == 'bgra':
+        scale = "scale=w='trunc(min(1280,iw)/2)*2':h=-2:flags=fast_bilinear,format=nv12"
+        if 'hwupload' in options:
+            args = args.replace('-vf hwupload', '-vf ' + scale + ',hwupload')
+        else:
+            args = args.replace('-an', '-vf ' + scale + ' -an')
     if 'hwupload' in options:
         args = '-init_hw_device d3d11va=hw -filter_hw_device hw ' + args
     proc = subprocess.Popen(['ffmpeg', *args.split()], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
@@ -63,4 +70,4 @@ measure('AMF immediate', 'h264_amf', fast, flv)
 measure('AMF low delay', 'h264_amf', fast + ' -flags +low_delay', flv)
 measure('AMF minimal', 'h264_amf', base + ' -flags +low_delay -async_depth 1', flv)
 measure('AMF NV12 upload', 'h264_amf', fast + ' -flags +low_delay -vf hwupload', flv)
-measure('x264', 'libx264', '-preset ultrafast -tune zerolatency', flv)
+measure('x264', 'libx264', '-preset ultrafast -tune zerolatency -flags +low_delay', flv)

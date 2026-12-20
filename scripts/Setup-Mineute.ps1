@@ -52,7 +52,12 @@ if (!$ffmpeg) { Install-MineutePackage 'Gyan.FFmpeg' }
 else {
     Write-Host "FFmpeg detected at $($ffmpeg.Source)"
     $version = & $ffmpeg.Source -version | Select-Object -First 1
-    if ($version -match '^ffmpeg version n?([0-5])\.') { Write-Warning 'Update FFmpeg to 8.1 or later for Windows Graphics Capture and low-delay AMF.' }
+    if ($version -match '^ffmpeg version n?([0-5])\.') {
+        Write-Warning 'This FFmpeg is too old. Check PATH after setup to make sure the newer copy takes priority.'
+        Install-MineutePackage 'Gyan.FFmpeg'
+    } elseif ($version -match '^ffmpeg version n?([67]\.|8\.0)') {
+        Write-Warning 'FFmpeg 8.1 or newer is recommended for Windows Graphics Capture and low-delay AMF.'
+    }
 }
 
 $bus = Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Services\ViGEmBus'
@@ -70,4 +75,3 @@ if ($VerifyDownloads -or ($Cable -and !$audio)) {
     Install-MineuteDriver 'https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip' 'BC44E8974191A5A2427D6C979E2DAB08DBB09925F3F435DFA2F0BA3E45B6EB90' 'VBCABLE_Setup_x64.exe'
 }
 if ($Interactive) { Read-Host 'Restart Mineute after setup. Press Enter to close' | Out-Null }
-

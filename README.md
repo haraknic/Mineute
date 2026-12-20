@@ -9,6 +9,19 @@ An experimental personal game streamer built with Go, Wails 2, React and Fluent 
 | macOS Apple silicon | Disabled | Browser or desktop launcher |
 | iOS and Android | Disabled | Mobile browser with touch controls |
 
+## Runtime setup
+
+Download the [release](https://github.com/haraknic/Mineute/releases) for your platform. Restart Mineute after setup so it sees PATH changes.
+
+- **Windows x64** · Install Mineute-Setup.exe and open **Mineute Dependencies** in the Start menu. The installer includes [Setup-Mineute.ps1](scripts/Setup-Mineute.ps1), also available separately. It checks WebView2 and FFmpeg and uses Microsoft App Installer (WinGet) for missing packages. The prompts offer ViGEmBus for virtual gamepads and VB-CABLE for audio routing. Accept only the drivers you need. The script checks each download against a pinned SHA-256 hash and validates the publisher signature before opening the vendor installer. Complete the installer and reboot if requested. No driver is installed at app startup.
+- **PowerShell** · Run `./Setup-Mineute.ps1 -CheckOnly` for a local inventory or `./Setup-Mineute.ps1 -VerifyDownloads` to check both driver packages without installing them. Running it without switches installs missing core packages. Add `-Gamepad` or `-Cable` to request the respective driver. The [ViGEmBus project is retired](https://docs.nefarius.at/projects/ViGEm/End-of-Life/).
+- **Ubuntu 24.04 or Debian** · Download [setup-mineute.sh](scripts/setup-mineute.sh) and run `bash setup-mineute.sh` as your desktop user. It installs missing APT packages including FFmpeg, WebKitGTK, GTK, X11 libraries, ALSA, FUSE, Bubblewrap and xdotool. Use `--check` for a dry run. Add `--gamepad` on the host to load uinput and grant your account write access for this boot. This allows programs running as that account to generate system-wide input. Repeat after reboot if needed. Other distributions can use the package list in the script as a reference.
+- **macOS and mobile** · Playback uses system WebKit or the mobile browser. No extra package is needed.
+
+## Saved hosts
+
+In **Connect to a Mineute**, enter an address with the port, add an optional name and click **Save preset**. Select a saved host to fill the address, then click **Connect**. Saving the same address updates its name. The × button removes it. Presets stay in the launcher on that device. They exclude credentials and Global connections still require trust confirmation.
+
 ## First local session
 
 1. Install the desktop package on the host. Windows requires WebView2. On Linux install WebKitGTK 4.1 and GTK 3, make the AppImage executable and ensure Bubblewrap has permission to create namespaces. Use an unprivileged account.
@@ -54,6 +67,10 @@ At startup the desktop app checks the latest 100 GitHub releases, downloads the 
 Windows requires an installed copy and may ask for administrator approval. Linux requires a writable AppImage location. macOS requires a writable folder containing Mineute.app. Older builds without the updater need a manual installation first.
 
 ## Measuring latency
+
+H.264 uses length-delimited FLV tags inside both local FFmpeg pipes. The network still carries an independently decodable AVC sample and its configuration per frame. On Windows Mineute tries a D3D11 NV12 upload for AMD after direct scaling fails. Intel Quick Sync and VA-API use an asynchronous depth of one. NVIDIA uses zero encoder delay and no lookahead. With GPU encoding off, try **Low-latency CPU H.264** for libx264 with the ultrafast preset and zerolatency tune. These settings prioritize responsiveness and can reduce detail at a given bitrate.
+
+To compare paths on Windows with AMF and FFmpeg 8.1, run `python scripts/measure.py 60 --bgra` or replace 60 with 120. The synthetic 720p benchmark reports median and 95th percentile frame submission to complete packet receipt, including pipes and color conversion. Omit `--bgra` for preconverted NV12. The benchmark does not capture your screen.
 
 The 13–53 ms target is input-to-display time. The overlay measures network round trip, which excludes game rendering, capture, encoding, decoding and display refresh. To measure the full path, film a button and the receiving screen together at high speed, then count the frames from the press to the first visible response. Compare multiple runs including spikes, using the same game, hardware and resolution. For transport comparisons, toggle WebRTC in Settings before starting each session.
 

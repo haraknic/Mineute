@@ -35,10 +35,10 @@ func latest(out chan videoFrame, f videoFrame) {
 
 func encode(ctx context.Context, c Config, args []string, out chan videoFrame) {
 	defer close(out)
-	if c.SoftwareAVC && !c.GPU && runEncoder(ctx, c, args, "libx264", out) {
-		return
-	}
 	if wgcWindow(args) != "" && !c.LegacyCapture {
+		if c.SoftwareAVC && !c.GPU && runEncoder(ctx, c, args, "libx264", out) {
+			return
+		}
 		if c.GPU {
 			// Some adapters support hardware H.264 but reject shared BGRA
 			// textures. Keep WGC and retry with system-memory conversion.
@@ -53,14 +53,7 @@ func encode(ctx context.Context, c Config, args []string, out chan videoFrame) {
 					if ctx.Err() != nil {
 						return
 					}
-					if transfer && codec == "h264_amf" {
-						upload := c
-						upload.uploadNV12 = true
-						if runEncoder(ctx, upload, args, codec, out) {
-							break hardware
-						}
-					}
-					if runEncoder(ctx, c, args, codec, out) {
+					if runHardware(ctx, c, args, codec, out) {
 						break hardware
 					}
 				}
@@ -71,12 +64,15 @@ func encode(ctx context.Context, c Config, args []string, out chan videoFrame) {
 		}
 		c.LegacyCapture = true
 	}
+	if c.SoftwareAVC && !c.GPU && runEncoder(ctx, c, args, "libx264", out) {
+		return
+	}
 	if c.GPU {
 		for _, codec := range []string{"h264_nvenc", "h264_qsv", "h264_amf", "h264_vaapi"} {
 			if ctx.Err() != nil {
 				return
 			}
-			if runEncoder(ctx, c, args, codec, out) {
+			if runHardware(ctx, c, args, codec, out) {
 				break
 			}
 		}
@@ -84,6 +80,19 @@ func encode(ctx context.Context, c Config, args []string, out chan videoFrame) {
 	if ctx.Err() == nil {
 		runEncoder(ctx, c, args, "mjpeg", out)
 	}
+}
+
+func runHardware(ctx context.Context, c Config, args []string, codec string, out chan videoFrame) bool {
+	// For software-converted Windows frames, provide a D3D11 surface so
+	// AMF can enforce its one-surface queue limit even on integrated GPUs.
+	if codec == "h264_amf" && wgcWindow(args) != "" && (c.LegacyCapture || c.systemTransfer) {
+		upload := c
+		upload.uploadNV12 = true
+		if runEncoder(ctx, upload, args, codec, out) {
+			return true
+		}
+	}
+	return ctx.Err() == nil && runEncoder(ctx, c, args, codec, out)
 }
 
 func wgcWindow(args []string) string {
@@ -180,7 +189,18 @@ func runEncoder(ctx context.Context, c Config, args []string, codec string, out 
 		sent := false
 		scan := bufio.NewScanner(pipe)
 		scan.Buffer(nil, 8<<20)
-		scan.Split(splitJPEG)
+		// Skip bytes already scanned, keeping one byte for a split EOI marker.
+		offset := 0
+		scan.Split(func(b []byte, eof bool) (int, []byte, error) {
+			n, _, err := splitJPEG(b[offset:], eof)
+			if n == 0 {
+				offset = max(0, len(b)-1)
+				return 0, nil, err
+			}
+			n += offset
+			offset = 0
+			return n, b[:n], err
+		})
 		for scan.Scan() {
 			sent = true
 			timeout.Stop()

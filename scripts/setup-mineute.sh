@@ -51,4 +51,3 @@ if $gamepad && [[ ! -w /dev/uinput ]]; then
   fi
 fi
 echo "Hosting requires an X11 session and working Bubblewrap user namespaces. Restart Mineute after setup."
-
