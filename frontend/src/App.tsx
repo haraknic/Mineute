@@ -197,7 +197,8 @@ function Launcher({
     [address, connect] = useState("");
   const supported = ["windows", "linux"].includes(s.Platform);
   const target = endpoint(address);
-  const selectedHost = presets.find((p) => p.origin === target?.origin);
+  const savedHost = (url?: URL) => presets.find((p) => p.origin === url?.origin);
+  const selectedHost = savedHost(target);
   const [channel, setChannel] = saved("channel", "");
   const stream =
     channel ||
@@ -1104,12 +1105,8 @@ function Launcher({
                         }
                       }}
                       onChange={(e) => {
-                        if (
-                          selectedHost &&
-                          endpoint(e.target.value)?.origin !==
-                            selectedHost.origin
-                        )
-                          setPresetName(undefined);
+                        const nextHost = savedHost(endpoint(e.target.value));
+                        if (nextHost !== selectedHost) setPresetName(undefined);
                         connect(e.target.value);
                         fail("");
                       }}

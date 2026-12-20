@@ -69,7 +69,21 @@ try {
   );
   if (saved.length !== 1 || saved[0].name !== "My PC")
     throw Error("Saving an alias lost or duplicated the named preset");
+  await nameField.fill("Unsaved rename");
+  await address.fill("192.168.1.18:9019");
+  if (await nameField.inputValue())
+    throw Error("Leaving a saved host retained its pending rename");
+  await nameField.fill("Other PC");
+  await address.fill("192.168.1.19:9019");
+  if ((await nameField.inputValue()) !== "Other PC")
+    throw Error("Editing an unsaved address cleared its draft name");
+  await address.fill("192.168.1.17:9019");
+  if ((await nameField.inputValue()) !== "My PC")
+    throw Error("Typing a saved host inherited an unrelated draft name");
   await nameField.fill("Bedroom");
+  await address.fill("http://192.168.1.17:9019");
+  if ((await nameField.inputValue()) !== "Bedroom")
+    throw Error("An equivalent spelling cleared an intentional rename");
   await nameField.press("Enter");
   await address.fill("192.168.1.17:9019/");
   await launcher.getByLabel("Remove Bedroom").click();
