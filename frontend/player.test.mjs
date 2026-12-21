@@ -173,6 +173,7 @@ try {
   const desktop = await browser.newPage();
   await desktop.addInitScript(() => {
     window.calls = [];
+    window.starts = [];
     window.go = {
       main: {
         App: {
@@ -188,15 +189,58 @@ try {
           ApplyUpdate: async (version) => {
             window.calls.push(version);
           },
+          Pick: async () => "C:/Games/Example.exe",
+          Start: async ({ Domain, Password }) => {
+            window.starts.push({ Domain, Password });
+          },
         },
       },
     };
   });
   await desktop.goto("http://127.0.0.1:4173");
   await desktop
-    .getByText("Restart to install v0.3.0-alpha.2?")
+    .getByRole("heading", {
+      name: "Restart Mineute to Apply Update v0.3.0-alpha.2?",
+      exact: true,
+    })
     .waitFor({ timeout: 5000 });
   await desktop.getByRole("button", { name: "Later" }).click();
+  await desktop.getByRole("button", { name: "Add game" }).click();
+  await desktop
+    .getByRole("button", { name: "Start a Mineute with Example" })
+    .click();
+  const dialog = desktop.getByRole("dialog");
+  const review = async () => {
+    await dialog.getByRole("button", { name: "Set controls" }).click();
+    await dialog.getByRole("button", { name: "Review and start" }).click();
+    assert.match(await dialog.innerText(), /remote code execution/);
+    assert.deepEqual(await desktop.evaluate(() => window.starts), []);
+  };
+  await dialog.getByLabel("Access").selectOption("1");
+  await dialog.getByLabel("TLS hostname").fill("pc.example.org");
+  await dialog
+    .getByLabel("Password", { exact: true })
+    .fill("example-test-password");
+  await review();
+  assert.match(await dialog.innerText(), /Never share access with strangers/);
+  const consent = dialog.getByRole("button", {
+    name: "Yeah sure I agree",
+    exact: true,
+  });
+  const local = dialog.getByRole("button", {
+    name: "Go Local (much safer)?",
+    exact: true,
+  });
+  assert.ok(await consent.isVisible());
+  await local.click();
+  assert.equal(await dialog.getByLabel("Access").inputValue(), "0");
+  await review();
+  assert.equal(await local.count(), 0);
+  await consent.click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.deepEqual(await desktop.evaluate(() => window.starts), [
+    { Domain: "", Password: "" },
+  ]);
   await desktop.getByRole("button", { name: "Settings" }).click();
   await desktop.getByLabel("Release stream").selectOption("stable");
   await desktop

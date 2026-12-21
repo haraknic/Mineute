@@ -808,7 +808,7 @@ function Launcher({
       {ready && ask && !modal && (
         <div className="shade">
           <section role="dialog" aria-modal="true">
-            <h2>Restart to install {ready}?</h2>
+            <h2>Restart Mineute to Apply Update {ready}?</h2>
             <p>
               {s.Address
                 ? "Stop hosting before restarting."
@@ -1031,7 +1031,7 @@ function Launcher({
                 </p>
                 <div className="actions">
                   <Button appearance="primary" onClick={start}>
-                    I understand, start hosting
+                    Yeah sure I agree
                   </Button>
                   {global && (
                     <Button
@@ -1041,7 +1041,7 @@ function Launcher({
                         change(0);
                       }}
                     >
-                      Use local network instead
+                      Go Local (much safer)?
                     </Button>
                   )}
                 </div>
