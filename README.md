@@ -41,6 +41,8 @@ In **Connect to a Mineute**, enter an address with the port, add an optional nam
 
 Global is for your own devices. Sharing with friends is unsupported. Never give access to strangers. Prefer private routing between your devices. Mineute does not configure routers, issue certificates, host a relay or traverse NAT.
 
+Read **Before you host** before selecting **Yeah sure I agree**. Choosing **Go Local (much safer)?** returns to the session settings with Local selected. You still need to review and confirm the local session before it starts.
+
 Set MINEUTE_CERT and MINEUTE_KEY in the host process environment to paths to a PEM certificate chain and its private key. Choose Global, enter the matching DNS hostname without a scheme or port, and supply a strong unique password of at least 12 characters. Use the full HTTPS URL from the host. The browser must trust the certificate. The listener accepts up to 30 Global connection attempts per minute across all clients.
 
 The server sees the connecting address on the initial page request, before the browser can display its warning. Up to 40 recent playing addresses, IP blocks and daily totals persist in Mineute/history.json under the OS user config directory. Blocking disconnects that address. Shared addresses can affect multiple players. Hours update on disconnect and count toward the session's start day.
