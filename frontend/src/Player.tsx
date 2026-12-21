@@ -187,7 +187,35 @@ export default function Player({
         c.send(String(mask));
       }
     }
+    function inControls(target: EventTarget | null) {
+      return target instanceof Node && hudRef.current?.contains(target);
+    }
+    function releaseKeyboard() {
+      pressed.forEach((k) => send({ Key: k, Down: false }));
+      pressed.clear();
+      keyboard = 0;
+    }
+    function focusControls(e: FocusEvent) {
+      if (!inControls(e.target)) return;
+      releaseKeyboard();
+      updateMask();
+    }
     function key(e: KeyboardEvent) {
+      // Capture runs before the toolbar or menu can consume navigation keys.
+      const local = inControls(e.target);
+      if (e.code === "F6" && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        if (e.type !== "keydown" || e.repeat) return;
+        if (local) {
+          setMenu(false);
+          view.current?.focus();
+        } else {
+          showHud(true);
+          hudRef.current?.querySelector("button")?.focus();
+        }
+        return;
+      }
+      if (local) return;
       if (
         !mapping.length ||
         (e.type === "keydown" && (e.altKey || e.ctrlKey || e.metaKey))
@@ -207,12 +235,13 @@ export default function Player({
         e.preventDefault();
         if (e.repeat) return;
         if (e.type === "keydown") pressed.add(k);
-        else pressed.delete(k);
+        else if (!pressed.delete(k)) return;
         send({ Key: k, Down: e.type === "keydown" });
       }
       mapping.forEach((name, i) => {
         if (k === name) {
           e.preventDefault();
+          if (e.repeat) return;
           keyboard =
             e.type === "keydown" ? keyboard | (1 << i) : keyboard & ~(1 << i);
           updateMask();
@@ -221,8 +250,7 @@ export default function Player({
     }
     function release() {
       pointer.release();
-      pressed.forEach((k) => send({ Key: k, Down: false }));
-      pressed.clear();
+      releaseKeyboard();
       if (c.readyState === 1) c.send("0");
       if (passthrough) {
         send({ Pad: { Buttons: 0, Axes: [0, 0, 0, 0], Triggers: [0, 0] } });
@@ -232,6 +260,7 @@ export default function Player({
     }
     window.addEventListener("keydown", key, true);
     window.addEventListener("keyup", key, true);
+    window.addEventListener("focusin", focusControls, true);
     window.addEventListener("blur", release);
     function poll() {
       if (c.readyState >= 2) return;
@@ -353,6 +382,7 @@ export default function Player({
       player?.reset();
       window.removeEventListener("keydown", key, true);
       window.removeEventListener("keyup", key, true);
+      window.removeEventListener("focusin", focusControls, true);
       window.removeEventListener("blur", release);
       setPlaying(false);
       message(error || "Disconnected");
@@ -373,7 +403,7 @@ export default function Player({
       timer = 0;
     function check() {
       const bar = hudRef.current;
-      if (bar?.matches(":hover") || bar?.querySelector(":focus-visible"))
+      if (bar?.matches(":hover, :focus-within"))
         last = performance.now();
       const idle = performance.now() - last;
       if (idle < hudDelay) {
@@ -431,8 +461,10 @@ export default function Player({
       End: items.length - 1,
     }[e.key];
     if (e.key === "Escape" || e.key === "Tab") closeMenu();
-    else if (move !== undefined)
+    else if (move !== undefined) {
+      e.preventDefault();
       items[(move + items.length) % items.length]?.focus();
+    }
   }
   const quality = ms < 30 ? "good" : ms < 80 ? "fair" : "poor";
   const intent =
@@ -531,7 +563,7 @@ export default function Player({
         </section>
       ) : (
         <>
-          <canvas ref={view} {...(mouse ? pointer.events : {})} />
+          <canvas ref={view} tabIndex={-1} {...(mouse ? pointer.events : {})} />
           {msg && (
             <strong className="hudMessage" role="status">
               {msg}
@@ -557,7 +589,18 @@ export default function Player({
                 </div>
               )}
             </div>
-            <div className="hudControls hudFade" ref={hudRef}>
+            <div
+              className="hudControls hudFade"
+              ref={hudRef}
+              onClick={(e) => {
+                // A pointer action should return the keyboard to the game.
+                if (
+                  e.detail &&
+                  (menu || !windowButton.current?.contains(e.target as Node))
+                )
+                  view.current?.focus();
+              }}
+            >
               <Toolbar className="hudChip hudBar" aria-label="Stream controls">
                 {windows && !msg && (
                   <Tooltip content="Window" relationship="label">

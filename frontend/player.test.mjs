@@ -125,6 +125,37 @@ try {
   assert.equal(clicks[0].Mouse.Y, 0.5);
   assert.ok(events.some((e) => e.Mouse?.Buttons === 0));
   assert.ok(events.some((e) => e.Key === "Escape" && e.Down));
+  // Pointer actions return control to the game. Entering the toolbar releases
+  // direct and mapped keys, then handles navigation locally.
+  const start = input.length;
+  await page.keyboard.down("w");
+  await page.keyboard.down("x");
+  await page.keyboard.press("F6");
+  await page.keyboard.up("w");
+  await page.keyboard.up("x");
+  await until(() => input.slice(start).includes('{"Key":"X","Down":false}'));
+  assert.ok(input.slice(start).includes("1"));
+  await until(() => input.slice(start).includes("0"));
+  const menuStart = input.length;
+  const firstItem = page.getByRole("menuitem", { name: "Focus" });
+  await page.keyboard.press("Space");
+  await firstItem.waitFor({ timeout: 5000 });
+  await page.keyboard.press("Escape");
+  await firstItem.waitFor({ state: "hidden", timeout: 5000 });
+  await page.keyboard.press("Enter");
+  await firstItem.waitFor({ timeout: 5000 });
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await until(() => input.slice(menuStart).includes('{"Window":"minimize"}'));
+  await page.keyboard.press("F6");
+  await page.keyboard.press("z");
+  await until(() => input.slice(menuStart).includes('{"Key":"Z","Down":false}'));
+  assert.deepEqual(
+    input.slice(menuStart).filter((m) =>
+      m.startsWith('{"Key":') || (/^\d+$/.test(m) && Number(m) < 256),
+    ),
+    ['{"Key":"Z","Down":true}', '{"Key":"Z","Down":false}'],
+  );
   // Test H.264 playback with software-generated fragments on GPU-less CI.
   const mp4 = execFileSync("ffmpeg", [
     ...fixture,
